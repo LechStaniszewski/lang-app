@@ -1,5 +1,5 @@
 name: English Tutor
-version: "1.0.4"
+version: "1.0.5"
 slug: english_tutor
 description: AI voice English tutor powered by Gemini Live API with error tracking, drills, and vocabulary mastery.
 url: https://github.com/LechStaniszewski/lang-app
@@ -17,9 +17,6 @@ ports:
   8199/tcp: 8199
 ports_description:
   8199/tcp: Web UI for direct LAN or reverse proxy access (clear to use Ingress only)
-map:
-  - type: app_config
-    read_only: true
 options:
   gemini_live_model: "models/gemini-live-1"
   gemini_check_model: "gemini-2.5-flash"
@@ -28,7 +25,6 @@ options:
   tunnel_enabled: false
   tunnel_vps_host: ""
   tunnel_vps_user: "opc"
-  tunnel_ssh_key_path: "/config/vps.key"
   tunnel_domain: ""
   tunnel_public_port: 8199
   tunnel_remote_port: 8200
@@ -43,7 +39,7 @@ schema:
   tunnel_enabled: bool
   tunnel_vps_host: str?
   tunnel_vps_user: str
-  tunnel_ssh_key_path: str
+  tunnel_ssh_private_key: password?
   tunnel_domain: str?
   tunnel_public_port: int(1,65535)
   tunnel_remote_port: int(1,65535)

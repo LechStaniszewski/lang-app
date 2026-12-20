@@ -104,14 +104,16 @@ The English Tutor app can provision Nginx/TLS on a VPS and maintain the reverse 
 
 - Enable VPS reverse SSH tunnel.
 - VPS host or IP address and SSH user. The SSH user needs passwordless `sudo` for VPS setup.
-- SSH private key path. Place a copy of the key in the English Tutor app's public configuration folder; the default container path is `/config/vps.key`. Use a key without a passphrase because the tunnel starts unattended, and keep the key out of Git.
+- SSH private key. Paste the complete key into the hidden field as one line, replacing each line break with the two characters `\n`. Use a key without a passphrase because the tunnel starts unattended.
 - Optional TLS domain. Leave it empty to use the IP-based `sslip.io` hostname.
 - VPS HTTPS port and VPS tunnel port. Defaults are `8199` and `8200`.
 - TLS certificate mode. Let's Encrypt needs public TCP port `80` to reach the VPS.
 
 Save the options and restart the app. On each start with the tunnel enabled, it checks the VPS Nginx, certificate, SELinux, and firewall setup in the background, then maintains the SSH tunnel with automatic reconnects. The setup requires passwordless `sudo` on the VPS. Also allow TCP port `80` (for Let's Encrypt) and the configured HTTPS port in the cloud firewall or VCN security list. The app's local tunnel target is its own port `8199`. Self-signed certificates show a browser trust warning.
 
-Remove the old `tutor_tunnel_start` shell command and startup automation if you installed the previous script-based setup. Delete the old `/config/tutor_tunnel.sh` and `/config/tutor_tunnel.env` files if present. The app now starts the tunnel with its own lifecycle.
+Home Assistant stores the key as a hidden app option and includes app data in backups, so protect those backups accordingly.
+
+Remove the old `tutor_tunnel_start` shell command and startup automation if you installed the previous script-based setup. Delete the old `/config/tutor_tunnel.sh`, `/config/tutor_tunnel.env`, and copied private-key file if present. The app now starts the tunnel with its own lifecycle.
 
 ## Security Notes
 

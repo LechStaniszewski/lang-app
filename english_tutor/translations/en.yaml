@@ -34,12 +34,11 @@ configuration:
   tunnel_vps_user:
     name: VPS SSH user
     description: SSH account on the VPS. It must have passwordless sudo for setup.
-  tunnel_ssh_key_path:
-    name: SSH private key path
+  tunnel_ssh_private_key:
+    name: SSH private key
     description: >-
-      Key file path inside the app container. Place the key in the English Tutor
-      app configuration folder; the default is /config/vps.key. Use a key without
-      a passphrase because the tunnel starts unattended.
+      Paste the full key on one line, replacing every line break with literal \n.
+      Use a key without a passphrase because the tunnel starts unattended.
   tunnel_domain:
     name: TLS domain
     description: >-
