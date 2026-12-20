@@ -19,7 +19,7 @@ The **Language** selector changes interface labels and messages. The **Learning 
 
 ## Admin Dashboard
 
-Admin users see an **Admin** tab in the app (also directly reachable at `/admin`) with:
+The app opens directly to the **Admin Dashboard** for authorized administrators (also directly reachable at `/admin`). The interface is designed for desktop and laptop screens; narrower screens show a notice to continue on a computer. Non-admin accounts see an access-denied message.
 
 - Summary KPIs (total/active users, active logins, voice sessions & minutes, errors & mastery, vocab checks, pronunciation pass rate, tracked events)
 - Feature usage breakdown across all tools (voice sessions, drills, checks, reviews, exports, auth)

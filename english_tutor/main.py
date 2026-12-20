@@ -2037,20 +2037,23 @@ PWA_HTML = """<!doctype html>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <title>English Tutor</title>
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: dark; --bg:#0f172a; --panel:#1e293b; --line:#334155; --accent:#38bdf8; --muted:#94a3b8; }
     * { box-sizing: border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#0f172a; color:#f8fafc; padding:16px; max-width:1080px; margin-inline:auto; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:radial-gradient(750px 360px at 100% -10%,rgba(56,189,248,.14),transparent 65%),radial-gradient(600px 320px at -15% 28%,rgba(99,102,241,.12),transparent 70%),var(--bg); color:#f8fafc; padding:28px 36px; max-width:1600px; margin-inline:auto; min-height:100vh; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
     .between { justify-content:space-between; }
-    button, input, select { border-radius:10px; border:1px solid #334155; padding:10px 12px; font-size:14px; background:#1e293b; color:#f8fafc; }
-    button { border:0; background:#38bdf8; color:#0f172a; font-weight:600; cursor:pointer; }
+    button, input, select { border-radius:12px; border:1px solid #334155; padding:11px 13px; font-size:14px; background:#1e293b; color:#f8fafc; }
+    button { border:0; background:#38bdf8; color:#0f172a; font-weight:650; cursor:pointer; transition:transform .16s ease,filter .16s ease,box-shadow .16s ease; }
+    button:hover:not(:disabled) { filter:brightness(1.08); transform:translateY(-1px); }
+    button:active:not(:disabled) { transform:translateY(0) scale(.98); }
     button:disabled { opacity:.5; cursor:not-allowed; }
     button.secondary { background:#334155; color:#f8fafc; }
     button.stop { background:#ef4444; color:#fff; }
     button.good { background:#22c55e; color:#052e16; }
+    button:focus-visible, summary:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid rgba(56,189,248,.7); outline-offset:2px; }
     .tabs button { background:#1e293b; color:#cbd5e1; border:1px solid #334155; }
-    .tabs button.active { background:#38bdf8; color:#0f172a; border-color:#38bdf8; }
-    .panel, .card { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:14px; margin-bottom:12px; }
+    .tabs button.active { background:#38bdf8; color:#0f172a; border-color:#38bdf8; box-shadow:0 6px 20px rgba(56,189,248,.18); }
+    .panel, .card { background:rgba(30,41,59,.92); border:1px solid #334155; border-radius:16px; padding:14px; margin-bottom:12px; box-shadow:0 8px 28px rgba(2,6,23,.12); }
     .pill { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; font-size:12px; background:#0f172a; color:#cbd5e1; border:1px solid #334155; }
     .pill.live { color:#4ade80; border-color:#166534; }
     .err-banner { background:#450a0a; border:1px solid #991b1b; color:#fecaca; padding:10px 12px; border-radius:10px; font-size:13px; }
@@ -2078,7 +2081,7 @@ PWA_HTML = """<!doctype html>
     .hbar-fill.green { background:#22c55e; }
     .hbar-fill.amber { background:#f59e0b; }
     .spark { display:flex; align-items:flex-end; gap:4px; height:110px; padding-top:8px; }
-    .spark-col { flex:1; display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end; min-width:14px; }
+    .spark-col { flex:1; display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end; min-width:0; }
     .spark-bar { width:100%; background:#38bdf8; border-radius:4px 4px 0 0; min-height:2px; }
     .spark-lbl { font-size:10px; color:#64748b; margin-top:4px; }
     .trend-chart { display:block; width:100%; height:auto; }
@@ -2093,30 +2096,92 @@ PWA_HTML = """<!doctype html>
     .badge-admin { color:#fbbf24; border-color:#92400e; }
     .badge-warn { color:#fca5a5; border-color:#991b1b; }
     .hidden { display:none; }
-    .language-picker { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-bottom:8px; }
+    .language-picker { display:block; margin-bottom:8px; }
+    .language-picker.hidden { display:none; }
     .language-picker label { color:#94a3b8; font-size:13px; }
+    .language-settings-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px 4px 2px; }
+    .language-settings-grid label { display:grid; gap:5px; }
+    details > summary { cursor:pointer; list-style:none; user-select:none; }
+    details > summary::-webkit-details-marker { display:none; }
+    details > summary::after { content:"+"; float:right; color:#7dd3fc; font-size:18px; line-height:1; }
+    details[open] > summary::after { content:"−"; }
+    .disclosure { background:rgba(30,41,59,.8); border:1px solid #334155; border-radius:14px; padding:12px 14px; }
+    .disclosure > summary { min-height:24px; font-weight:600; color:#e2e8f0; }
+    .app-header { position:relative; }
+    .app-header #whoAmI { display:inline-flex; align-items:center; gap:8px; }
+    .app-header #whoAmI::before { content:""; width:9px; height:9px; border-radius:50%; background:#4ade80; box-shadow:0 0 12px rgba(74,222,128,.7); }
+    .session-hero { position:relative; display:grid; grid-template-columns:82px 1fr; gap:16px; align-items:center; overflow:hidden; padding:18px; border-radius:20px; background:linear-gradient(120deg,rgba(8,47,73,.92),rgba(30,41,59,.96) 58%,rgba(49,46,129,.45)); border:1px solid rgba(125,211,252,.22); }
+    .session-hero::after { content:""; position:absolute; width:210px; height:210px; right:-100px; top:-140px; border-radius:50%; background:rgba(56,189,248,.1); filter:blur(4px); pointer-events:none; }
+    .voice-orb { position:relative; display:grid; place-items:center; width:76px; height:76px; border-radius:50%; background:radial-gradient(circle at 38% 30%,#7dd3fc,#0284c7 48%,#312e81 100%); box-shadow:0 0 0 8px rgba(56,189,248,.08),0 0 34px rgba(56,189,248,.24); }
+    .voice-orb::before { content:""; position:absolute; inset:-7px; border:1px solid rgba(125,211,252,.45); border-radius:50%; animation:orb-pulse 3s ease-out infinite; }
+    .voice-bars { display:flex; align-items:center; gap:3px; height:28px; }
+    .voice-bars i { display:block; width:3px; height:8px; border-radius:4px; background:#fff; opacity:.9; animation:voice-wave .9s ease-in-out infinite alternate; }
+    .voice-bars i:nth-child(2),.voice-bars i:nth-child(6) { animation-delay:.18s; }
+    .voice-bars i:nth-child(3),.voice-bars i:nth-child(5) { animation-delay:.34s; }
+    .voice-bars i:nth-child(4) { animation-delay:.5s; }
+    .session-hero.is-live .voice-orb { box-shadow:0 0 0 10px rgba(74,222,128,.1),0 0 40px rgba(74,222,128,.34); }
+    .session-hero.is-live .voice-orb::before { border-color:rgba(74,222,128,.75); animation-duration:1.6s; }
+    .session-hero.is-live .voice-bars i { background:#dcfce7; animation-duration:.48s; }
+    .session-copy strong { display:block; font-size:18px; margin-bottom:4px; }
+    .session-copy .muted { margin-bottom:12px; }
+    .session-start { min-height:48px; min-width:190px; padding:12px 20px; box-shadow:0 8px 24px rgba(56,189,248,.2); }
+    .tutor-tools { margin:10px 0 12px; }
+    .tutor-tools > summary,.history-tools > summary { min-height:24px; }
+    .lesson-settings { margin-top:10px; }
+    .lesson-settings > summary { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .lesson-settings > summary::after { margin-left:auto; }
+    .lesson-settings #lvlLbl { color:#7dd3fc; font-size:13px; font-weight:500; text-align:right; }
+    .live-corrections { margin-top:18px; }
+    .live-corrections > summary { font-size:18px; font-weight:700; margin-bottom:0; }
+    .live-corrections[open] > summary { margin-bottom:12px; }
+    .transcript-details { margin-top:18px; }
+    .admin-summary { margin-top:8px; }
+    .desktop-notice { display:none; align-items:center; gap:20px; max-width:620px; min-height:220px; margin:12vh auto 0; padding:28px; }
+    .desktop-notice-icon { display:grid; place-items:center; flex:none; width:72px; height:72px; border:1px solid rgba(125,211,252,.35); border-radius:20px; color:#7dd3fc; background:linear-gradient(145deg,rgba(56,189,248,.18),rgba(99,102,241,.16)); }
+    .desktop-notice h2 { margin:0 0 8px; font-size:22px; }
+    .desktop-notice p { margin:0; line-height:1.55; }
+    @keyframes voice-wave { from { transform:scaleY(.5); } to { transform:scaleY(1.65); } }
+    @keyframes orb-pulse { 0% { transform:scale(.92); opacity:.75; } 80%,100% { transform:scale(1.28); opacity:0; } }
+    @media (max-width:900px) {
+      body { padding:16px; }
+      #authBox,#appBox { display:none !important; }
+      .desktop-notice { display:flex; min-height:calc(100vh - 32px); margin:0 auto; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+    }
   </style>
 </head>
 <body>
-  <div class="language-picker">
-    <label for="languageSelect" data-i18n="Language">Language</label>
-    <select id="languageSelect" aria-label="Language" data-i18n-aria-label="Language">
-      <option value="en">English</option>
-      <option value="fr">Français</option>
-      <option value="de">Deutsch</option>
-      <option value="es">Español</option>
-    </select>
-    <label for="learningLanguageSelect" data-i18n="Learning language">Learning language</label>
-    <select id="learningLanguageSelect" aria-label="Learning language" data-i18n-aria-label="Learning language">
-      <option value="en">English</option>
-      <option value="fr">Français</option>
-      <option value="de">Deutsch</option>
-      <option value="es">Español</option>
-    </select>
+  <details class="language-picker disclosure hidden">
+    <summary data-i18n="Language settings">Language settings</summary>
+    <div class="language-settings-grid">
+      <label for="languageSelect"><span data-i18n="Language">Language</span>
+        <select id="languageSelect" aria-label="Language" data-i18n-aria-label="Language">
+          <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
+        </select>
+      </label>
+      <label for="learningLanguageSelect"><span data-i18n="Learning language">Learning language</span>
+        <select id="learningLanguageSelect" aria-label="Learning language" data-i18n-aria-label="Learning language">
+          <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
+        </select>
+      </label>
+    </div>
+  </details>
+  <div id="desktopNotice" class="panel desktop-notice" role="status">
+    <div class="desktop-notice-icon" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="5" y="7" width="38" height="27" rx="3"></rect><path d="M17 41h14M24 34v7M13 14h22M13 20h15"></path>
+      </svg>
+    </div>
+    <div>
+      <h2 data-i18n="Desktop admin console">Desktop admin console</h2>
+      <p class="muted" data-i18n="This admin dashboard is designed for a computer screen. Open it on a desktop or laptop to continue.">This admin dashboard is designed for a computer screen. Open it on a desktop or laptop to continue.</p>
+    </div>
   </div>
   <div id="authBox" class="panel" style="max-width:480px;margin:32px auto;">
     <h2 style="margin:0 0 6px;" data-i18n="English Tutor">English Tutor</h2>
-    <p class="muted" style="margin:0 0 12px;" data-i18n="Sign in or create a local profile to save your error history, drills, and verified topic mastery.">Sign in or create a local profile to save your error history, drills, and verified topic mastery.</p>
+    <p class="muted" style="margin:0 0 12px;" data-i18n="Sign in to view the administrator dashboard and learning statistics.">Sign in to view the administrator dashboard and learning statistics.</p>
     <form id="authForm" class="slider-grid">
       <input id="authUser" data-i18n-placeholder="Username (2+ chars)" placeholder="Username (2+ chars)" autocomplete="username" required />
       <input id="authPass" type="password" data-i18n-placeholder="Password (4+ chars)" placeholder="Password (4+ chars)" autocomplete="current-password" required />
@@ -2130,34 +2195,45 @@ PWA_HTML = """<!doctype html>
   </div>
 
   <div id="appBox" class="hidden">
-    <div class="row between panel" style="padding:10px 14px;">
+    <div class="row between panel app-header" style="padding:10px 14px;">
       <div class="row" style="margin:0;">
         <strong id="whoAmI"></strong>
-        <span id="statusPill" class="pill" data-i18n="Ready">Ready</span>
-        <span id="duePill" class="pill">0 due errors</span>
+        <span id="statusPill" class="pill hidden" data-i18n="Ready">Ready</span>
+        <span id="duePill" class="pill hidden">0 due errors</span>
       </div>
       <button id="logoutBtn" class="secondary" type="button" data-i18n="Logout">Logout</button>
     </div>
 
-    <div class="row tabs">
-      <button data-tab="tutor" class="active" type="button" data-i18n="Tutor">Tutor</button>
-      <button data-tab="errors" type="button" data-i18n="Errors & Drills">Errors & Drills</button>
-      <button data-tab="vocab" type="button" data-i18n="Vocabulary">Vocabulary</button>
-      <button id="adminTabBtn" data-tab="admin" class="hidden" type="button" data-i18n="Admin">Admin</button>
-    </div>
+    <nav class="row tabs hidden" aria-label="Main navigation">
+      <button data-tab="tutor" class="active" type="button" aria-current="page"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3a3 3 0 0 0 3 3h1v-6H6"/><path d="M12 3a7 7 0 0 1 7 7v3a3 3 0 0 1-3 3h-1v-6h3"/><path d="M9 19h6"/></svg><span data-i18n="Tutor">Tutor</span></button>
+      <button data-tab="errors" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="Errors & Drills">Errors & Drills</span></button>
+      <button data-tab="vocab" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Z"/><path d="M4 17a2.5 2.5 0 0 1 2.5-2.5H20M8 7h8"/></svg><span data-i18n="Vocabulary">Vocabulary</span></button>
+      <button id="adminTabBtn" data-tab="admin" class="hidden" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span data-i18n="Admin">Admin</span></button>
+    </nav>
 
-    <section id="tab-tutor">
-      <div class="panel">
-        <div class="row" style="margin-bottom:14px;">
-          <button id="toggleBtn" type="button" data-i18n="Start Session">Start Session</button>
+    <section id="tab-tutor" class="hidden">
+      <div id="voiceHero" class="session-hero">
+        <div class="voice-orb" aria-hidden="true"><div class="voice-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+        <div class="session-copy">
+          <strong data-i18n="Ready to practice?">Ready to practice?</strong>
+          <div class="muted" data-i18n="Speak naturally. Your tutor will listen and guide you.">Speak naturally. Your tutor will listen and guide you.</div>
+          <button id="toggleBtn" class="session-start" type="button" data-i18n="Start Session">Start Session</button>
+        </div>
+      </div>
+      <details class="disclosure tutor-tools">
+        <summary data-i18n="More practice">More practice</summary>
+        <div class="row" style="margin:12px 0 0;">
           <button id="drillBtn" class="secondary" type="button" data-i18n="Grammar Drill">Grammar Drill</button>
           <button id="pronDrillBtn" class="secondary" type="button" data-i18n="Perfect Pronunciation">Perfect Pronunciation</button>
           <button id="errDrillBtn" class="secondary" type="button" data-i18n="Eliminate Errors Drill">Eliminate Errors Drill</button>
           <button id="clearLiveBtn" class="secondary" type="button" data-i18n="Clear Live Fixes">Clear Live Fixes</button>
         </div>
-        <div class="slider-grid">
+      </details>
+      <details class="panel lesson-settings">
+        <summary><span data-i18n="Lesson settings">Lesson settings</span><span id="lvlLbl">5 · B1 · Intermediate</span></summary>
+        <div class="slider-grid" style="margin-top:14px;">
           <div>
-            <div class="slider-top"><strong data-i18n="Teaching Level">Teaching Level</strong><span id="lvlLbl">5 · B1 · Intermediate</span></div>
+            <div class="slider-top"><strong data-i18n="Teaching Level">Teaching Level</strong></div>
             <input id="lvl" type="range" min="1" max="10" value="5" style="width:100%" />
           </div>
           <div>
@@ -2169,7 +2245,7 @@ PWA_HTML = """<!doctype html>
             <input id="pr" type="range" min="1" max="10" value="6" style="width:100%" />
           </div>
         </div>
-      </div>
+      </details>
 
       <div id="pronBox" class="panel hidden">
         <div class="row between" style="margin-bottom:6px;">
@@ -2189,11 +2265,15 @@ PWA_HTML = """<!doctype html>
 
       <div id="sessionAlert" class="err-banner hidden" style="margin-bottom:12px;"></div>
 
-      <h3 data-i18n="Live Corrections">Live Corrections</h3>
-      <div id="liveFixes"><p class="muted" data-i18n="Corrections from your current session will appear here without interrupting speech.">Corrections from your current session will appear here without interrupting speech.</p></div>
+      <details id="liveFixDetails" class="disclosure live-corrections">
+        <summary data-i18n="Live Corrections">Live Corrections</summary>
+        <div id="liveFixes" style="margin-top:12px;"><p class="muted" data-i18n="Corrections from your current session will appear here without interrupting speech.">Corrections from your current session will appear here without interrupting speech.</p></div>
+      </details>
 
-      <h3 data-i18n="Transcript / Log">Transcript / Log</h3>
-      <pre id="log"></pre>
+      <details class="disclosure transcript-details">
+        <summary data-i18n="Session transcript">Session transcript</summary>
+        <pre id="log" style="margin-top:12px;"></pre>
+      </details>
     </section>
 
     <section id="tab-errors" class="hidden">
@@ -2202,10 +2282,13 @@ PWA_HTML = """<!doctype html>
           <button id="refreshErrBtn" class="secondary" type="button" data-i18n="Reload">Reload</button>
           <label class="muted"><input id="onlyUnmastered" type="checkbox" checked /> <span data-i18n="Only unmastered">Only unmastered</span></label>
         </div>
-        <div class="row" style="margin:0;">
-          <a id="exportCsvLink" href="api/errors/export.csv" style="text-decoration:none;"><button class="secondary" type="button" data-i18n="Export CSV">Export CSV</button></a>
-          <button id="clearHistoryBtn" class="stop" type="button" data-i18n="Delete History">Delete History</button>
-        </div>
+        <details class="disclosure history-tools">
+          <summary data-i18n="History actions">History actions</summary>
+          <div class="row" style="margin:10px 0 0;">
+            <a id="exportCsvLink" href="api/errors/export.csv" style="text-decoration:none;"><button class="secondary" type="button" data-i18n="Export CSV">Export CSV</button></a>
+            <button id="clearHistoryBtn" class="stop" type="button" data-i18n="Delete History">Delete History</button>
+          </div>
+        </details>
       </div>
       <div id="errorHistory"></div>
     </section>
@@ -2220,6 +2303,11 @@ PWA_HTML = """<!doctype html>
       </div>
       <div id="vocabModules"></div>
     </section>
+
+    <div id="adminAccessDenied" class="panel hidden" role="status">
+      <strong data-i18n="Administrator access required">Administrator access required</strong>
+      <p class="muted" style="margin-bottom:0;" data-i18n="This account is not allowed to view the admin dashboard. Ask an administrator to add your username to admin_users.">This account is not allowed to view the admin dashboard. Ask an administrator to add your username to admin_users.</p>
+    </div>
 
     <section id="tab-admin" class="hidden">
       <div class="row between panel" style="padding:10px 14px;">
@@ -2349,11 +2437,7 @@ function applyLanguage() {
     $("pronFocus").textContent = `${tr("Focus")}: ${currentPronDrill.focus}`;
     $("pronStatePill").textContent = tr("Attempt {count} · Target 90%", {count:pronAttempts});
   }
-  if (!$("appBox").classList.contains("hidden")) {
-    loadErrors();
-    loadVocab();
-    if ($("tab-admin") && !$("tab-admin").classList.contains("hidden")) loadAdmin();
-  }
+  if (!$("tab-admin").classList.contains("hidden")) loadAdmin();
 }
 
 $("languageSelect").onchange = () => {
@@ -2385,7 +2469,6 @@ const BASE_PATH = (() => {
   if (!p.endsWith("/")) p += "/";
   return p;
 })();
-const OPEN_ADMIN_INITIAL = location.pathname.endsWith("/admin");
 const apiUrl = (path) => `${BASE_PATH}${String(path).replace(/^\\/+/, "")}`;
 const wsUrl = (path) => {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -2425,11 +2508,9 @@ function showLoggedIn(user){
   $("whoAmI").textContent = user.username;
   if (user.ingress_user) $("logoutBtn").classList.add("hidden");
   else $("logoutBtn").classList.remove("hidden");
-  if (user.is_admin) $("adminTabBtn").classList.remove("hidden");
-  else $("adminTabBtn").classList.add("hidden");
-  loadErrors();
-  loadVocab();
-  if (OPEN_ADMIN_INITIAL && user.is_admin) $("adminTabBtn").click();
+  $("adminAccessDenied").classList.toggle("hidden", user.is_admin);
+  $("tab-admin").classList.toggle("hidden", !user.is_admin);
+  if (user.is_admin) loadAdmin();
 }
 
 async function checkMe(){
@@ -2455,12 +2536,20 @@ $("logoutBtn").onclick = async () => { await api("/api/auth/logout", { method:"P
 
 document.querySelectorAll(".tabs button").forEach((b) => {
   b.onclick = () => {
-    document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("active"));
+    document.querySelectorAll(".tabs button").forEach((x) => {
+      x.classList.remove("active");
+      x.removeAttribute("aria-current");
+    });
     b.classList.add("active");
+    b.setAttribute("aria-current", "page");
     ["tutor","errors","vocab","admin"].forEach((t) => $("tab-"+t).classList.toggle("hidden", b.dataset.tab !== t));
     if (b.dataset.tab === "errors") loadErrors();
     if (b.dataset.tab === "vocab") loadVocab();
     if (b.dataset.tab === "admin") loadAdmin();
+    window.scrollTo({
+      top:0,
+      behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
   };
 });
 
@@ -2480,6 +2569,7 @@ $("clearLiveBtn").onclick = () => {
 
 function addLiveFix(d){
   if (!hasLiveFix) { $("liveFixes").innerHTML = ""; hasLiveFix = true; }
+  $("liveFixDetails").open = true;
   const div = document.createElement("div");
   div.className = "card";
   div.innerHTML = `<span class="pill">${esc(d.category || "correction")}</span>`
@@ -2544,6 +2634,7 @@ async function startSession(cmd=null){
 
   ws.onopen = () => {
     setStatus(tr("Connected · Listening"), true);
+    $("voiceHero").classList.add("is-live");
     if (initialLearningLanguage !== currentLearningLanguage || initialSupportLanguage !== currentLanguage) sendLanguageSettings();
     setButtonsBusy(false);
     if (pendingCmd) { const c = pendingCmd; pendingCmd = null; setTimeout(() => sendCmd(c), 250); }
@@ -2595,6 +2686,7 @@ async function startSession(cmd=null){
 
 function stopSession(){
   running = false; pendingCmd = null; setButtonsBusy(false);
+  $("voiceHero").classList.remove("is-live");
   $("toggleBtn").textContent = tr("Start Session"); $("toggleBtn").classList.remove("stop"); setStatus(tr("Stopped"), false);
   try{proc?.disconnect();}catch{} try{srcNode?.disconnect();}catch{} try{stream?.getTracks().forEach(t=>t.stop());}catch{}
   try{inCtx?.close();}catch{} try{playCtx?.close();}catch{} try{ws?.close(1000);}catch{}
@@ -2898,10 +2990,11 @@ async function loadAdmin(){
 
     const maxDay = Math.max(1, ...d.daily_activity.map((x) => x.events));
     $("adminDailyChart").innerHTML = `<div class="spark">`
-      + d.daily_activity.map((x) => {
+      + d.daily_activity.map((x, index) => {
           const pct = Math.max(x.events > 0 ? 6 : 2, Math.round((x.events / maxDay) * 100));
           const title = tr("{date}: {events} events, {sessions} voice sessions, {errors} errors, {users} active users", {date:x.date, events:x.events, sessions:x.voice_sessions, errors:x.errors_logged, users:x.active_users});
-          return `<div class="spark-col" title="${esc(title)}"><div class="spark-bar" style="height:${pct}%;opacity:${x.events > 0 ? 1 : 0.25}"></div><div class="spark-lbl">${esc(x.date.slice(8))}</div></div>`;
+          const label = index === 0 || index % 5 === 0 || index === d.daily_activity.length - 1 ? x.date.slice(8) : "";
+          return `<div class="spark-col" title="${esc(title)}"><div class="spark-bar" style="height:${pct}%;opacity:${x.events > 0 ? 1 : 0.25}"></div><div class="spark-lbl">${esc(label)}</div></div>`;
         }).join("")
       + `</div><div class="muted" style="margin-top:6px;">${esc(tr("Hover bars for events, voice sessions, errors, and active users per day (UTC)."))}</div>`;
 
