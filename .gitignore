@@ -1,0 +1,6 @@
+.env
+__pycache__/
+*.py[cod]
+*.db
+*.log
+errors_log.jsonl
