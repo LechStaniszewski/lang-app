@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.2").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.3").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -2401,7 +2401,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v12";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v13";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2940,6 +2940,10 @@ const BASE_PATH = (() => {
   if (!p.endsWith("/")) p += "/";
   return p;
 })();
+function isLocalHomeAssistantIngress(){
+  return location.origin === "http://homeassistant.local:8123"
+    && /^\/[a-f0-9]{8}_english_tutor(?:\/|$)/i.test(location.pathname);
+}
 const apiUrl = (path) => `${BASE_PATH}${String(path).replace(/^\\/+/, "")}`;
 const wsUrl = (path) => {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -2972,22 +2976,44 @@ async function api(path, opts={}){
   return text ? JSON.parse(text) : {};
 }
 
+let displayedUser=null, currentAdminDashboard=null;
+
+function updateLoggedInView(force=false){
+  if (!displayedUser) return;
+  const showAdminDashboard = !!displayedUser.is_admin
+    && isLocalHomeAssistantIngress()
+    && !window.matchMedia("(max-width:900px)").matches;
+  const viewChanged = force || showAdminDashboard !== currentAdminDashboard;
+  currentAdminDashboard = showAdminDashboard;
+  document.body.classList.toggle("admin-mode", showAdminDashboard);
+  document.body.classList.toggle("learner-mode", !showAdminDashboard);
+  $("learnerVocabulary").classList.toggle("hidden", showAdminDashboard);
+  $("tab-admin").classList.toggle("hidden", !showAdminDashboard);
+  if (viewChanged){
+    if (showAdminDashboard){
+      loadAdmin();
+      if ($("adminAutoRefresh").checked && !adminTimer) adminTimer = setInterval(loadAdmin, 30000);
+    } else {
+      if (adminTimer){ clearInterval(adminTimer); adminTimer = null; }
+      loadVocabularyTest();
+    }
+  }
+}
+
 function showLoggedIn(user){
   $("authMsg").classList.add("hidden");
   $("authBox").classList.add("hidden");
   $("appBox").classList.remove("hidden");
-  document.body.classList.toggle("admin-mode", !!user.is_admin);
-  document.body.classList.toggle("learner-mode", !user.is_admin);
   $("whoAmI").textContent = user.username;
   if (user.ingress_user) $("logoutBtn").classList.add("hidden");
   else $("logoutBtn").classList.remove("hidden");
   $("adminAccessDenied").classList.add("hidden");
-  $("learnerVocabulary").classList.toggle("hidden", user.is_admin);
   document.querySelector(".tabs").classList.add("hidden");
-  $("tab-admin").classList.toggle("hidden", !user.is_admin);
-  if (user.is_admin) loadAdmin();
-  else loadVocabularyTest();
+  displayedUser = user;
+  updateLoggedInView(true);
 }
+
+window.addEventListener("resize", () => updateLoggedInView());
 
 async function checkMe(){
   const r = await fetch(apiUrl("api/auth/me"));
