@@ -16,6 +16,7 @@ CERT_MODE="${CERT_MODE:-letsencrypt}"
 
 PID_FILE="${PID_FILE:-/tmp/tutor_tunnel.pid}"
 LOG_FILE="${LOG_FILE:-/data/tutor_tunnel.log}"
+KNOWN_HOSTS_FILE="${KNOWN_HOSTS_FILE:-/data/tutor_tunnel_known_hosts}"
 RUNTIME_KEY=""
 
 die() {
@@ -30,10 +31,19 @@ require_config() {
 }
 
 prepare_key() {
-  # Copy key to /tmp with strict 0600 permissions so ssh never rejects it on /config mounts.
+  # Give OpenSSH a private identity file with strict 0600 permissions.
   RUNTIME_KEY="/tmp/tutor_tunnel_key.$$"
   cp "$SSH_KEY" "$RUNTIME_KEY"
   chmod 600 "$RUNTIME_KEY"
+}
+
+prepare_known_hosts() {
+  known_hosts_dir="$(dirname "$KNOWN_HOSTS_FILE")"
+  mkdir -p "$known_hosts_dir"
+  if [ ! -f "$KNOWN_HOSTS_FILE" ]; then
+    : > "$KNOWN_HOSTS_FILE"
+  fi
+  chmod 600 "$KNOWN_HOSTS_FILE"
 }
 
 cleanup_key() {
@@ -64,12 +74,14 @@ setup_vps() {
   require_config
   target_domain="$(default_domain)"
   prepare_key
+  prepare_known_hosts
   trap cleanup_key EXIT INT TERM
 
   echo "Configuring Nginx HTTPS on ${VPS_USER}@${VPS_HOST}:${PUBLIC_PORT} -> 127.0.0.1:${REMOTE_TUNNEL_PORT} (domain: ${target_domain}, cert: ${CERT_MODE})..."
 
   ssh -i "$RUNTIME_KEY" \
     -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" \
     -o ConnectTimeout=15 \
     "${VPS_USER}@${VPS_HOST}" \
     "TARGET_DOMAIN='${target_domain}' VPS_HOST='${VPS_HOST}' PUBLIC_PORT='${PUBLIC_PORT}' REMOTE_TUNNEL_PORT='${REMOTE_TUNNEL_PORT}' CERT_MODE='${CERT_MODE}' sh -s" <<'REMOTE_EOF'
@@ -208,7 +220,7 @@ CONF_FILE="${CONF_DIR}/english-tutor.conf"
 TMP_CONF="$(mktemp)"
 trap 'rm -f "$TMP_CONF"' EXIT
 
-sudo tee "$TMP_CONF" >/dev/null <<NGINX_EOF
+cat > "$TMP_CONF" <<NGINX_EOF
 server {
     listen ${PUBLIC_PORT} ssl;
     listen [::]:${PUBLIC_PORT} ssl;
@@ -290,6 +302,7 @@ REMOTE_EOF
 run_tunnel_loop() {
   require_config
   prepare_key
+  prepare_known_hosts
   trap 'cleanup_key; rm -f "$PID_FILE"; exit 0' EXIT INT TERM
   echo "$$" > "$PID_FILE"
 
@@ -302,6 +315,7 @@ run_tunnel_loop() {
       -o ServerAliveCountMax=3 \
       -o ExitOnForwardFailure=yes \
       -o StrictHostKeyChecking=accept-new \
+      -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" \
       -o BatchMode=yes \
       "${VPS_USER}@${VPS_HOST}" || true
     echo "[$(date -Iseconds 2>/dev/null || date)] Tunnel disconnected; reconnecting in 10s..."
