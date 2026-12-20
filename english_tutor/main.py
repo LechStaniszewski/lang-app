@@ -32,7 +32,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.0.3").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.0.4").strip()
 ADMIN_USERS = {
     u.strip().lower()
     for u in os.getenv("ADMIN_USERS", "").split(",")

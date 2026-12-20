@@ -1,24 +1,12 @@
 #!/usr/bin/env sh
-# Startup & setup script for Home Assistant -> VPS reverse SSH tunnel + Nginx HTTPS proxy.
-#
-# Place this file at /config/tutor_tunnel.sh on Home Assistant and make it executable
-# (chmod +x /config/tutor_tunnel.sh). Set connection values in configuration.yaml under
-# shell_command, where they are passed to this script as environment variables.
-#
-# Usage:
-#   /config/tutor_tunnel.sh setup-vps   # One-time: configure Nginx HTTPS + TLS + firewall + SELinux on VPS
-#   /config/tutor_tunnel.sh daemon      # Start auto-reconnecting SSH tunnel in background (for HA startup)
-#   /config/tutor_tunnel.sh start       # Run auto-reconnecting SSH tunnel in foreground
-#   /config/tutor_tunnel.sh stop        # Stop background SSH tunnel
-#   /config/tutor_tunnel.sh status      # Show tunnel status and last log lines
+# English Tutor app helper for VPS Nginx/TLS provisioning and its reverse SSH tunnel.
+# run.sh passes connection values from the app's configuration page.
 
 set -eu
 
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-
 VPS_HOST="${VPS_HOST:-}"
 VPS_USER="${VPS_USER:-opc}"
-SSH_KEY="${SSH_KEY:-/config/.ssh/vps.key}"
+SSH_KEY="${SSH_KEY:-/config/vps.key}"
 DOMAIN="${DOMAIN:-}"
 PUBLIC_PORT="${PUBLIC_PORT:-8199}"
 REMOTE_TUNNEL_PORT="${REMOTE_TUNNEL_PORT:-8200}"
@@ -27,7 +15,7 @@ LOCAL_PORT="${LOCAL_PORT:-8199}"
 CERT_MODE="${CERT_MODE:-letsencrypt}"
 
 PID_FILE="${PID_FILE:-/tmp/tutor_tunnel.pid}"
-LOG_FILE="${LOG_FILE:-${SCRIPT_DIR}/tutor_tunnel.log}"
+LOG_FILE="${LOG_FILE:-/data/tutor_tunnel.log}"
 RUNTIME_KEY=""
 
 die() {
@@ -36,7 +24,7 @@ die() {
 }
 
 require_config() {
-  [ -n "$VPS_HOST" ] || die "VPS_HOST is not set. Set it in Home Assistant shell_command or export it."
+  [ -n "$VPS_HOST" ] || die "VPS_HOST is not set in the English Tutor app configuration."
   [ -f "$SSH_KEY" ] || die "SSH key not found at ${SSH_KEY}."
   command -v ssh >/dev/null 2>&1 || die "'ssh' binary is not installed in this environment."
 }

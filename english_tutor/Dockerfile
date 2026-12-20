@@ -3,11 +3,14 @@ FROM ${BUILD_FROM}
 
 WORKDIR /app
 
+RUN apk add --no-cache openssh-client-default
+
 COPY requirements.txt .
 RUN pip3 install --no-cache-dir -r requirements.txt
 
 COPY main.py .
+COPY tutor_tunnel.sh /usr/local/bin/tutor_tunnel.sh
 COPY run.sh /run.sh
-RUN chmod a+x /run.sh
+RUN chmod a+x /run.sh /usr/local/bin/tutor_tunnel.sh
 
 CMD [ "/run.sh" ]

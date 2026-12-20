@@ -23,5 +23,38 @@ configuration:
   log_level:
     name: Log Level
     description: Uvicorn HTTP and WebSocket logging verbosity.
+  tunnel_enabled:
+    name: Enable VPS reverse SSH tunnel
+    description: >-
+      Provision Nginx and TLS on the VPS, then maintain a reconnecting reverse
+      SSH tunnel from this app to the VPS.
+  tunnel_vps_host:
+    name: VPS host or IP address
+    description: Public hostname or IPv4 address of the VPS.
+  tunnel_vps_user:
+    name: VPS SSH user
+    description: SSH account on the VPS. It must have passwordless sudo for setup.
+  tunnel_ssh_key_path:
+    name: SSH private key path
+    description: >-
+      Key file path inside the app container. Place the key in the English Tutor
+      app configuration folder; the default is /config/vps.key. Use a key without
+      a passphrase because the tunnel starts unattended.
+  tunnel_domain:
+    name: TLS domain
+    description: >-
+      Optional domain pointing to the VPS. Leave empty to use the IP-based
+      sslip.io hostname.
+  tunnel_public_port:
+    name: VPS HTTPS port
+    description: Public TCP port Nginx will use on the VPS.
+  tunnel_remote_port:
+    name: VPS tunnel port
+    description: Loopback port on the VPS that Nginx proxies to.
+  tunnel_certificate_mode:
+    name: TLS certificate mode
+    description: >-
+      Let's Encrypt requires public TCP port 80 to reach the VPS. Self-signed
+      certificates show a browser trust warning.
 network:
   8199/tcp: Web UI for direct LAN or reverse proxy access (clear to use Ingress only).
