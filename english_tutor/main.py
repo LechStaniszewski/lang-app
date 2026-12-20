@@ -32,7 +32,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.0.8").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.0.9").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -398,7 +398,8 @@ def init_db() -> None:
                 feature TEXT NOT NULL,
                 detail TEXT NOT NULL DEFAULT '',
                 duration_sec REAL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                learning_language TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_usage_events_feature ON usage_events(feature);
             CREATE INDEX IF NOT EXISTS idx_usage_events_user ON usage_events(user_id);
@@ -436,6 +437,9 @@ def init_db() -> None:
         session_cols = {r["name"] for r in conn.execute("PRAGMA table_info(tutor_sessions)").fetchall()}
         if "learning_language" not in session_cols:
             conn.execute("ALTER TABLE tutor_sessions ADD COLUMN learning_language TEXT NOT NULL DEFAULT 'en'")
+        event_cols = {r["name"] for r in conn.execute("PRAGMA table_info(usage_events)").fetchall()}
+        if "learning_language" not in event_cols:
+            conn.execute("ALTER TABLE usage_events ADD COLUMN learning_language TEXT")
         user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "last_seen_at" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT")
@@ -446,13 +450,14 @@ def record_usage(
     feature: str,
     detail: str = "",
     duration_sec: Optional[float] = None,
+    learning_language: Optional[str] = None,
 ) -> None:
     ts = iso_now()
     try:
         with get_db() as conn:
             conn.execute(
-                "INSERT INTO usage_events (user_id, feature, detail, duration_sec, created_at) VALUES (?, ?, ?, ?, ?)",
-                (user_id, feature, str(detail)[:200], duration_sec, ts),
+                "INSERT INTO usage_events (user_id, feature, detail, duration_sec, created_at, learning_language) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, feature, str(detail)[:200], duration_sec, ts, normalize_language(learning_language) if learning_language else None),
             )
             if user_id is not None:
                 conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (ts, user_id))
@@ -529,6 +534,7 @@ def finish_tutor_session_record(
         "voice_session",
         f"lvl={stats.get('level', 5)} drills={stats.get('drills', 0)} errors={stats.get('errors', 0)}",
         duration_sec=duration,
+        learning_language=stats.get("learning_language"),
     )
 
 
@@ -815,7 +821,7 @@ def export_errors_csv(learning_language: str = "en", user: dict = Depends(requir
     writer.writerow(["id", "category", "original", "correction", "ipa_hint", "explanation", "learning_language", "level", "reviews", "streak", "mastered", "created_at"])
     for r in rows:
         writer.writerow([r[k] for k in r.keys()])
-    record_usage(user["id"], "errors_export_csv", f"rows={len(rows)}")
+    record_usage(user["id"], "errors_export_csv", f"rows={len(rows)}", learning_language=learning_language)
     return PlainTextResponse(
         content=buf.getvalue(),
         media_type="text/csv; charset=utf-8",
@@ -828,7 +834,7 @@ def clear_errors(learning_language: str = "en", user: dict = Depends(require_use
     learning_language = normalize_language(learning_language)
     with get_db() as conn:
         cur = conn.execute("DELETE FROM error_logs WHERE user_id = ? AND learning_language = ?", (user["id"], learning_language))
-    record_usage(user["id"], "errors_clear", f"deleted={cur.rowcount}")
+    record_usage(user["id"], "errors_clear", f"deleted={cur.rowcount}", learning_language=learning_language)
     return {"deleted": cur.rowcount}
 
 
@@ -840,7 +846,7 @@ def review_error(
 ) -> dict:
     with get_db() as conn:
         row = conn.execute(
-            "SELECT id, review_count, streak, mastered FROM error_logs WHERE id = ? AND user_id = ?",
+            "SELECT id, category, review_count, streak, mastered, learning_language FROM error_logs WHERE id = ? AND user_id = ?",
             (error_id, user["id"]),
         ).fetchone()
         if not row:
@@ -869,7 +875,12 @@ def review_error(
             """,
             (review_count, streak, mastered, next_review.isoformat(), ts, error_id, user["id"]),
         )
-    record_usage(user["id"], "error_review", payload.outcome)
+    record_usage(
+        user["id"],
+        "error_review",
+        f"{row['category']}:{payload.outcome}",
+        learning_language=row["learning_language"],
+    )
     return {
         "id": error_id,
         "review_count": review_count,
@@ -1041,6 +1052,7 @@ def check_vocab(payload: VocabCheckPayload, user: dict = Depends(require_user)) 
         user["id"],
         "vocab_check",
         f"{payload.module_key}:{payload.word_id}:{'passed' if passed else 'failed'}:{check_score}",
+        learning_language=learning_language,
     )
     return {
         "word_id": payload.word_id,
@@ -1168,6 +1180,7 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
         user["id"],
         "pronunciation_check",
         f"{'passed' if passed else 'failed'}:{score}",
+        learning_language=learning_language,
     )
     return {
         "score": score,
@@ -1187,7 +1200,7 @@ def _collect_admin_overview() -> dict:
     cutoff_24h = (now - timedelta(hours=24)).isoformat()
     cutoff_7d = (now - timedelta(days=7)).isoformat()
     now_iso = now.isoformat()
-    days = [(now - timedelta(days=i)).date().isoformat() for i in range(13, -1, -1)]
+    days = [(now - timedelta(days=i)).date().isoformat() for i in range(29, -1, -1)]
 
     with get_db() as conn:
         user_rows = conn.execute(
@@ -1265,11 +1278,14 @@ def _collect_admin_overview() -> dict:
             SELECT feature,
                    COUNT(*) AS count,
                    COUNT(DISTINCT user_id) AS unique_users,
+                   SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS events_7d,
+                   COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS users_7d,
                    MAX(created_at) AS last_used_at
             FROM usage_events
             GROUP BY feature
             ORDER BY count DESC, feature ASC
-            """
+            """,
+            (cutoff_7d, cutoff_7d),
         ).fetchall()
 
         err_cat_rows = conn.execute(
@@ -1304,11 +1320,121 @@ def _collect_admin_overview() -> dict:
             """
         ).fetchall()
 
+        language_sessions = {
+            r["learning_language"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT learning_language, COUNT(*) AS sessions,
+                       COALESCE(SUM(duration_sec), 0) AS total_sec,
+                       COALESCE(AVG(level), 0) AS avg_level,
+                       COALESCE(AVG(grammar_focus), 0) AS avg_grammar_focus,
+                       COALESCE(AVG(pronunciation_focus), 0) AS avg_pronunciation_focus,
+                       COALESCE(SUM(drills_triggered), 0) AS drills,
+                       COALESCE(SUM(errors_logged), 0) AS session_errors
+                FROM tutor_sessions GROUP BY learning_language
+                """
+            ).fetchall()
+        }
+        language_errors = {
+            r["learning_language"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT learning_language, COUNT(*) AS total,
+                       COALESCE(SUM(mastered), 0) AS mastered,
+                       COALESCE(SUM(review_count), 0) AS reviews,
+                       SUM(CASE WHEN category = 'grammar' THEN 1 ELSE 0 END) AS grammar_total,
+                       SUM(CASE WHEN category = 'grammar' AND mastered = 1 THEN 1 ELSE 0 END) AS grammar_mastered
+                FROM error_logs GROUP BY learning_language
+                """
+            ).fetchall()
+        }
+        language_vocab = {
+            r["learning_language"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT learning_language, COUNT(DISTINCT user_id) AS learners,
+                       COALESCE(SUM(verified_checks), 0) AS checks,
+                       COALESCE(AVG(mastery_score), 0) AS avg_mastery
+                FROM vocab_progress GROUP BY learning_language
+                """
+            ).fetchall()
+        }
+        language_events = {
+            r["learning_language"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT learning_language,
+                       COUNT(DISTINCT user_id) AS learners,
+                       SUM(CASE WHEN feature = 'pronunciation_check' THEN 1 ELSE 0 END) AS pron_checks,
+                       SUM(CASE WHEN feature = 'pronunciation_check' AND detail LIKE 'passed:%' THEN 1 ELSE 0 END) AS pron_passed,
+                       SUM(CASE WHEN feature = 'vocab_check' THEN 1 ELSE 0 END) AS vocab_events,
+                       SUM(CASE WHEN feature = 'vocab_check' AND detail LIKE '%:passed:%' THEN 1 ELSE 0 END) AS vocab_passed,
+                       SUM(CASE WHEN feature = 'error_review' THEN 1 ELSE 0 END) AS error_reviews
+                FROM usage_events WHERE learning_language IS NOT NULL
+                GROUP BY learning_language
+                """
+            ).fetchall()
+        }
+        language_learner_rows = conn.execute(
+            """
+            SELECT learning_language, user_id FROM tutor_sessions
+            UNION SELECT learning_language, user_id FROM error_logs
+            UNION SELECT learning_language, user_id FROM vocab_progress
+            UNION SELECT learning_language, user_id FROM usage_events WHERE learning_language IS NOT NULL
+            """
+        ).fetchall()
+        language_learners = {}
+        for r in language_learner_rows:
+            if r["learning_language"] and r["user_id"] is not None:
+                language_learners.setdefault(r["learning_language"], set()).add(r["user_id"])
+        user_language_rows = conn.execute(
+            """
+            SELECT user_id, learning_language FROM tutor_sessions
+            UNION SELECT user_id, learning_language FROM error_logs
+            UNION SELECT user_id, learning_language FROM vocab_progress
+            UNION SELECT user_id, learning_language FROM usage_events WHERE learning_language IS NOT NULL
+            """
+        ).fetchall()
+        user_languages = {}
+        for r in user_language_rows:
+            if r["learning_language"]:
+                user_languages.setdefault(r["user_id"], set()).add(r["learning_language"])
+
+        level_rows = conn.execute(
+            """
+            SELECT level, COUNT(*) AS sessions,
+                   COALESCE(AVG(duration_sec), 0) AS avg_sec,
+                   COALESCE(SUM(duration_sec), 0) AS total_sec,
+                   COALESCE(AVG(grammar_focus), 0) AS grammar_focus,
+                   COALESCE(AVG(pronunciation_focus), 0) AS pronunciation_focus,
+                   COALESCE(SUM(drills_triggered), 0) AS drills,
+                   COALESCE(SUM(errors_logged), 0) AS errors
+            FROM tutor_sessions GROUP BY level ORDER BY level
+            """
+        ).fetchall()
+        practice_rows = conn.execute(
+            """
+            SELECT feature,
+                   COUNT(*) AS attempts,
+                   SUM(CASE WHEN detail LIKE 'passed:%' OR detail LIKE '%:passed:%' THEN 1 ELSE 0 END) AS passed,
+                   COUNT(DISTINCT user_id) AS learners,
+                   MAX(created_at) AS last_used_at
+            FROM usage_events
+            WHERE feature IN ('vocab_check', 'pronunciation_check', 'error_review')
+            GROUP BY feature ORDER BY feature
+            """
+        ).fetchall()
+
         daily_events_rows = conn.execute(
             """
             SELECT substr(created_at, 1, 10) AS day,
                    COUNT(*) AS events,
-                   COUNT(DISTINCT user_id) AS active_users
+                   COUNT(DISTINCT user_id) AS active_users,
+                   SUM(CASE WHEN feature IN ('grammar_drill','pronunciation_drill','error_drill','vocab_drill') THEN 1 ELSE 0 END) AS drills,
+                   SUM(CASE WHEN feature = 'vocab_check' THEN 1 ELSE 0 END) AS vocab_checks,
+                   SUM(CASE WHEN feature = 'pronunciation_check' THEN 1 ELSE 0 END) AS pronunciation_checks,
+                   SUM(CASE WHEN feature = 'pronunciation_check' AND detail LIKE 'passed:%' THEN 1 ELSE 0 END) AS pronunciation_passed,
+                   SUM(CASE WHEN feature = 'error_review' THEN 1 ELSE 0 END) AS error_reviews
             FROM usage_events
             WHERE created_at >= ?
             GROUP BY day
@@ -1318,7 +1444,9 @@ def _collect_admin_overview() -> dict:
         daily_sessions_rows = conn.execute(
             """
             SELECT substr(started_at, 1, 10) AS day,
-                   COUNT(*) AS voice_sessions
+                   COUNT(*) AS voice_sessions,
+                   COALESCE(SUM(duration_sec), 0) AS voice_seconds,
+                   COALESCE(SUM(drills_triggered), 0) AS session_drills
             FROM tutor_sessions
             WHERE started_at >= ?
             GROUP BY day
@@ -1328,10 +1456,31 @@ def _collect_admin_overview() -> dict:
         daily_errors_rows = conn.execute(
             """
             SELECT substr(created_at, 1, 10) AS day,
-                   COUNT(*) AS errors_logged
+                   COUNT(*) AS errors_logged,
+                   COALESCE(SUM(mastered), 0) AS errors_mastered
             FROM error_logs
             WHERE created_at >= ?
             GROUP BY day
+            """,
+            (days[0],),
+        ).fetchall()
+        daily_language_sessions_rows = conn.execute(
+            """
+            SELECT substr(started_at, 1, 10) AS day, learning_language,
+                   COALESCE(SUM(duration_sec), 0) AS voice_seconds
+            FROM tutor_sessions
+            WHERE started_at >= ?
+            GROUP BY day, learning_language
+            """,
+            (days[0],),
+        ).fetchall()
+        daily_skill_event_rows = conn.execute(
+            """
+            SELECT substr(created_at, 1, 10) AS day, learning_language, feature, detail
+            FROM usage_events
+            WHERE created_at >= ?
+              AND learning_language IS NOT NULL
+              AND feature IN ('vocab_check', 'pronunciation_check', 'error_review')
             """,
             (days[0],),
         ).fetchall()
@@ -1341,8 +1490,13 @@ def _collect_admin_overview() -> dict:
             SELECT
                 (SELECT COUNT(*) FROM sessions WHERE expires_at > ?) AS active_sessions,
                 (SELECT COUNT(*) FROM tutor_sessions) AS total_voice_sessions,
+                (SELECT COUNT(*) FROM tutor_sessions WHERE ended_at IS NOT NULL) AS completed_voice_sessions,
+                (SELECT COUNT(*) FROM tutor_sessions WHERE started_at >= ?) AS voice_sessions_24h,
+                (SELECT COUNT(*) FROM tutor_sessions WHERE started_at >= ?) AS voice_sessions_7d,
                 (SELECT COALESCE(SUM(duration_sec), 0) FROM tutor_sessions) AS total_voice_sec,
                 (SELECT COALESCE(AVG(duration_sec), 0) FROM tutor_sessions WHERE duration_sec IS NOT NULL) AS avg_voice_sec,
+                (SELECT COALESCE(SUM(drills_triggered), 0) FROM tutor_sessions) AS total_drills,
+                (SELECT COUNT(*) FROM users WHERE created_at >= ?) AS registrations_7d,
                 (SELECT COUNT(*) FROM error_logs) AS total_errors,
                 (SELECT COALESCE(SUM(mastered), 0) FROM error_logs) AS mastered_errors,
                 (SELECT COALESCE(SUM(review_count), 0) FROM error_logs) AS total_error_reviews,
@@ -1354,7 +1508,7 @@ def _collect_admin_overview() -> dict:
                 (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check') AS pron_total,
                 (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check' AND detail LIKE 'passed:%') AS pron_passed
             """,
-            (now_iso, cutoff_24h, cutoff_7d),
+            (now_iso, cutoff_24h, cutoff_7d, cutoff_7d, cutoff_24h, cutoff_7d),
         ).fetchone()
 
         recent_sess_rows = conn.execute(
@@ -1372,7 +1526,7 @@ def _collect_admin_overview() -> dict:
         recent_evt_rows = conn.execute(
             """
             SELECT e.id, COALESCE(u.username, '(deleted)') AS username,
-                   e.feature, e.detail, e.duration_sec, e.created_at
+                   e.feature, e.detail, e.duration_sec, e.created_at, e.learning_language
             FROM usage_events e
             LEFT JOIN users u ON u.id = e.user_id
             ORDER BY e.id DESC
@@ -1404,6 +1558,7 @@ def _collect_admin_overview() -> dict:
                 "is_admin": u_is_admin,
                 "created_at": u["created_at"],
                 "last_seen_at": u["last_seen_at"],
+                "learning_languages": sorted(user_languages.get(uid, set())),
                 "active_sessions": int(active_sess_map.get(uid, 0)),
                 "voice_sessions": int(ts_stat.get("cnt") or 0),
                 "voice_minutes": round(float(ts_stat.get("total_sec") or 0) / 60.0, 1),
@@ -1420,17 +1575,154 @@ def _collect_admin_overview() -> dict:
         )
 
     ev_map = {r["day"]: r for r in daily_events_rows}
-    ss_map = {r["day"]: r["voice_sessions"] for r in daily_sessions_rows}
-    er_map = {r["day"]: r["errors_logged"] for r in daily_errors_rows}
+    ss_map = {r["day"]: r for r in daily_sessions_rows}
+    er_map = {r["day"]: r for r in daily_errors_rows}
     daily_activity = [
         {
             "date": d,
             "events": int(ev_map[d]["events"]) if d in ev_map else 0,
             "active_users": int(ev_map[d]["active_users"]) if d in ev_map else 0,
-            "voice_sessions": int(ss_map.get(d, 0)),
-            "errors_logged": int(er_map.get(d, 0)),
+            "voice_sessions": int(ss_map[d]["voice_sessions"]) if d in ss_map else 0,
+            "voice_minutes": round(float(ss_map[d]["voice_seconds"] or 0) / 60.0, 1) if d in ss_map else 0,
+            "drills": (int(ev_map[d]["drills"] or 0) if d in ev_map else 0) + (int(ss_map[d]["session_drills"] or 0) if d in ss_map else 0),
+            "errors_logged": int(er_map[d]["errors_logged"]) if d in er_map else 0,
+            "errors_mastered": int(er_map[d]["errors_mastered"] or 0) if d in er_map else 0,
+            "vocab_checks": int(ev_map[d]["vocab_checks"] or 0) if d in ev_map else 0,
+            "pronunciation_checks": int(ev_map[d]["pronunciation_checks"] or 0) if d in ev_map else 0,
+            "pronunciation_passed": int(ev_map[d]["pronunciation_passed"] or 0) if d in ev_map else 0,
+            "error_reviews": int(ev_map[d]["error_reviews"] or 0) if d in ev_map else 0,
         }
         for d in days
+    ]
+
+    learning_languages = []
+    for code, name in LANGUAGE_NAMES.items():
+        sessions = language_sessions.get(code, {})
+        errors = language_errors.get(code, {})
+        vocab = language_vocab.get(code, {})
+        events = language_events.get(code, {})
+        pron_checks = int(events.get("pron_checks") or 0)
+        pron_passed = int(events.get("pron_passed") or 0)
+        learning_languages.append(
+            {
+                "code": code,
+                "name": name,
+                "learners": len(language_learners.get(code, set())),
+                "sessions": int(sessions.get("sessions") or 0),
+                "voice_minutes": round(float(sessions.get("total_sec") or 0) / 60.0, 1),
+                "avg_level": round(float(sessions["avg_level"]), 1) if sessions.get("sessions") else None,
+                "avg_grammar_focus": round(float(sessions["avg_grammar_focus"]), 1) if sessions.get("sessions") else None,
+                "avg_pronunciation_focus": round(float(sessions["avg_pronunciation_focus"]), 1) if sessions.get("sessions") else None,
+                "drills": int(sessions.get("drills") or 0),
+                "session_errors": int(sessions.get("session_errors") or 0),
+                "errors": int(errors.get("total") or 0),
+                "errors_mastered": int(errors.get("mastered") or 0),
+                "grammar_errors": int(errors.get("grammar_total") or 0),
+                "grammar_mastered": int(errors.get("grammar_mastered") or 0),
+                "grammar_mastery_rate": (
+                    round(int(errors.get("grammar_mastered") or 0) / int(errors.get("grammar_total") or 1) * 100.0, 1)
+                    if errors.get("grammar_total")
+                    else None
+                ),
+                "error_reviews": int(errors.get("reviews") or events.get("error_reviews") or 0),
+                "vocab_checks": int(vocab.get("checks") or 0),
+                "vocab_avg_mastery": round(float(vocab.get("avg_mastery") or 0), 1) if vocab.get("checks") else None,
+                "pronunciation_checks": pron_checks,
+                "pronunciation_passed": pron_passed,
+                "pronunciation_pass_rate": round((pron_passed / pron_checks) * 100.0, 1) if pron_checks else None,
+            }
+        )
+
+    daily_skill_stats = {}
+    for row in daily_skill_event_rows:
+        key = (row["day"], row["learning_language"])
+        stats = daily_skill_stats.setdefault(
+            key,
+            {
+                "vocabulary_scores": [],
+                "grammar_reviews": 0,
+                "grammar_passed": 0,
+                "pronunciation_scores": [],
+                "vocabulary_checks": 0,
+                "pronunciation_checks": 0,
+            },
+        )
+        detail = str(row["detail"] or "")
+        if row["feature"] == "vocab_check":
+            stats["vocabulary_checks"] += 1
+            try:
+                stats["vocabulary_scores"].append(int(detail.rsplit(":", 1)[-1]))
+            except ValueError:
+                pass
+        elif row["feature"] == "pronunciation_check":
+            stats["pronunciation_checks"] += 1
+            try:
+                stats["pronunciation_scores"].append(int(detail.rsplit(":", 1)[-1]))
+            except ValueError:
+                pass
+        elif row["feature"] == "error_review":
+            category, separator, outcome = detail.partition(":")
+            if separator and category == "grammar":
+                stats["grammar_reviews"] += 1
+                if outcome in {"good", "mastered"}:
+                    stats["grammar_passed"] += 1
+
+    daily_language_minutes = {
+        (row["day"], row["learning_language"]): round(float(row["voice_seconds"] or 0) / 60.0, 1)
+        for row in daily_language_sessions_rows
+    }
+    active_language_codes = sorted(
+        {language for _, language in daily_skill_stats}
+        | {language for _, language in daily_language_minutes}
+    )
+    daily_language_progress = []
+    for language in active_language_codes:
+        for day in days:
+            stats = daily_skill_stats.get((day, language), {})
+            vocabulary_scores = stats.get("vocabulary_scores", [])
+            pronunciation_scores = stats.get("pronunciation_scores", [])
+            grammar_reviews = int(stats.get("grammar_reviews") or 0)
+            daily_language_progress.append(
+                {
+                    "date": day,
+                    "language": language,
+                    "vocabulary_score": _safe_avg(vocabulary_scores) if vocabulary_scores else None,
+                    "vocabulary_checks": int(stats.get("vocabulary_checks") or 0),
+                    "grammar_pass_rate": (
+                        round(int(stats.get("grammar_passed") or 0) / grammar_reviews * 100.0, 1)
+                        if grammar_reviews
+                        else None
+                    ),
+                    "grammar_reviews": grammar_reviews,
+                    "pronunciation_score": _safe_avg(pronunciation_scores) if pronunciation_scores else None,
+                    "pronunciation_checks": int(stats.get("pronunciation_checks") or 0),
+                    "speaking_minutes": daily_language_minutes.get((day, language), 0),
+                }
+            )
+
+    level_breakdown = [
+        {
+            "level": int(r["level"]),
+            "sessions": int(r["sessions"]),
+            "avg_minutes": round(float(r["avg_sec"] or 0) / 60.0, 1),
+            "total_minutes": round(float(r["total_sec"] or 0) / 60.0, 1),
+            "grammar_focus": round(float(r["grammar_focus"] or 0), 1),
+            "pronunciation_focus": round(float(r["pronunciation_focus"] or 0), 1),
+            "drills": int(r["drills"] or 0),
+            "errors": int(r["errors"] or 0),
+        }
+        for r in level_rows
+    ]
+    practice_outcomes = [
+        {
+            "feature": r["feature"],
+            "attempts": int(r["attempts"] or 0),
+            "passed": int(r["passed"] or 0),
+            "pass_rate": round((int(r["passed"] or 0) / int(r["attempts"] or 1)) * 100.0, 1),
+            "learners": int(r["learners"] or 0),
+            "last_used_at": r["last_used_at"],
+        }
+        for r in practice_rows
     ]
 
     pron_total = int(totals_row["pron_total"] or 0)
@@ -1446,8 +1738,13 @@ def _collect_admin_overview() -> dict:
             "active_users_7d": active_7d,
             "active_sessions": int(totals_row["active_sessions"] or 0),
             "total_voice_sessions": int(totals_row["total_voice_sessions"] or 0),
+            "completed_voice_sessions": int(totals_row["completed_voice_sessions"] or 0),
+            "voice_sessions_24h": int(totals_row["voice_sessions_24h"] or 0),
+            "voice_sessions_7d": int(totals_row["voice_sessions_7d"] or 0),
             "total_voice_minutes": round(float(totals_row["total_voice_sec"] or 0) / 60.0, 1),
             "avg_voice_session_sec": round(float(totals_row["avg_voice_sec"] or 0), 1),
+            "total_drills": int(totals_row["total_drills"] or 0),
+            "registrations_7d": int(totals_row["registrations_7d"] or 0),
             "total_errors": total_errors,
             "mastered_errors": mastered_errors,
             "unmastered_errors": max(0, total_errors - mastered_errors),
@@ -1466,6 +1763,8 @@ def _collect_admin_overview() -> dict:
                 "label": FEATURE_LABELS.get(r["feature"], r["feature"].replace("_", " ").title()),
                 "count": int(r["count"]),
                 "unique_users": int(r["unique_users"]),
+                "events_7d": int(r["events_7d"] or 0),
+                "users_7d": int(r["users_7d"] or 0),
                 "last_used_at": r["last_used_at"],
             }
             for r in feature_rows
@@ -1489,6 +1788,10 @@ def _collect_admin_overview() -> dict:
             }
             for r in vocab_mod_rows
         ],
+        "learning_languages": learning_languages,
+        "daily_language_progress": daily_language_progress,
+        "level_breakdown": level_breakdown,
+        "practice_outcomes": practice_outcomes,
         "daily_activity": daily_activity,
         "users": users_out,
         "recent_sessions": [dict(r) for r in recent_sess_rows],
@@ -1778,6 +2081,10 @@ PWA_HTML = """<!doctype html>
     .spark-col { flex:1; display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end; min-width:14px; }
     .spark-bar { width:100%; background:#38bdf8; border-radius:4px 4px 0 0; min-height:2px; }
     .spark-lbl { font-size:10px; color:#64748b; margin-top:4px; }
+    .trend-chart { display:block; width:100%; height:auto; }
+    .trend-legend { display:flex; flex-wrap:wrap; gap:12px; margin:4px 0 8px; }
+    .trend-legend-item { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:#cbd5e1; }
+    .trend-legend-dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
     .table-wrap { overflow-x:auto; }
     table { width:100%; border-collapse:collapse; font-size:13px; }
     th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #334155; white-space:nowrap; }
@@ -1935,7 +2242,7 @@ PWA_HTML = """<!doctype html>
           <div id="adminFeatures"></div>
         </div>
         <div class="panel">
-          <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Daily Activity (Last 14 Days)">Daily Activity (Last 14 Days)</strong><span class="muted" data-i18n="Tracked events">Tracked events</span></div>
+          <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Daily Activity (Last 30 Days)">Daily Activity (Last 30 Days)</strong><span class="muted" data-i18n="Tracked events">Tracked events</span></div>
           <div id="adminDailyChart"></div>
         </div>
       </div>
@@ -1949,6 +2256,23 @@ PWA_HTML = """<!doctype html>
           <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Vocabulary Modules">Vocabulary Modules</strong><span class="muted" data-i18n="Checks & avg mastery">Checks & avg mastery</span></div>
           <div id="adminVocabMods"></div>
         </div>
+      </div>
+
+      <div class="panel">
+        <div class="row between" style="margin-bottom:8px;">
+          <strong data-i18n="Learning by Language">Learning by Language</strong>
+          <span class="muted" data-i18n="Current skill indicators">Current skill indicators</span>
+        </div>
+        <div id="adminLanguageTable" class="table-wrap"></div>
+        <div class="muted" style="margin-top:8px;" data-i18n="Speaking time measures practice duration, not an assessed fluency score.">Speaking time measures practice duration, not an assessed fluency score.</div>
+      </div>
+
+      <div class="panel">
+        <div class="row between" style="margin-bottom:8px;">
+          <strong data-i18n="Learning Progress (Last 30 Days)">Learning Progress (Last 30 Days)</strong>
+          <span class="muted" data-i18n="Scores and speaking time by language">Scores and speaking time by language</span>
+        </div>
+        <div id="adminLearningProgress" class="two-col"></div>
       </div>
 
       <div class="panel">
@@ -2432,6 +2756,115 @@ function renderAdminEventsTable(){
     : `<p class="muted" style="margin:0;">${esc(tr("No tracked activity events yet."))}</p>`;
 }
 
+function renderAdminLanguageTable(languages){
+  $("adminLanguageTable").innerHTML = languages.length
+    ? `<table><thead><tr>
+        <th>${tr("Language")}</th><th>${tr("Learners")}</th><th>${tr("Voice Sessions")}</th>
+        <th>${tr("Speaking Time")}</th><th>${tr("Avg. Tutor Level / Focus")}</th><th>${tr("Grammar Error Mastery")}</th>
+        <th>${tr("Vocabulary Mastery")}</th><th>${tr("Pronunciation Pass Rate")}</th>
+      </tr></thead><tbody>`
+      + languages.map((language) => `<tr>
+          <td><strong>${esc(LANGUAGE_LABELS[language.code] || language.name)}</strong></td>
+          <td>${language.learners}</td>
+          <td>${language.sessions}</td>
+          <td>${language.voice_minutes} ${tr("min")}</td>
+          <td>${language.avg_level == null ? "—" : `L${language.avg_level} · G${language.avg_grammar_focus}/P${language.avg_pronunciation_focus}`}</td>
+          <td>${language.grammar_mastery_rate == null ? "—" : `${language.grammar_mastery_rate}% (${language.grammar_mastered}/${language.grammar_errors})`}</td>
+          <td>${language.vocab_avg_mastery == null ? "—" : `${language.vocab_avg_mastery}% (${language.vocab_checks} ${tr("checks")})`}</td>
+          <td>${language.pronunciation_pass_rate == null ? "—" : `${language.pronunciation_pass_rate}% (${language.pronunciation_checks})`}</td>
+        </tr>`).join("")
+      + `</tbody></table>`
+    : `<p class="muted" style="margin:0;">${esc(tr("No language-specific learning data yet."))}</p>`;
+}
+
+function renderAdminSkillTrend(points){
+  const width = 720, height = 180, left = 34, right = 8, top = 10, bottom = 28;
+  const plotWidth = width - left - right, plotHeight = height - top - bottom;
+  const series = [
+    {key:"vocabulary_score", label:tr("Vocabulary score"), color:"#38bdf8"},
+    {key:"grammar_pass_rate", label:tr("Grammar review success"), color:"#22c55e"},
+    {key:"pronunciation_score", label:tr("Pronunciation score"), color:"#f59e0b"},
+  ];
+  const x = (index) => left + (points.length <= 1 ? plotWidth / 2 : index * plotWidth / (points.length - 1));
+  const y = (value) => top + (100 - value) * plotHeight / 100;
+  let svg = `<svg class="trend-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(tr("Daily learning scores from 0 to 100 percent"))}">`;
+  for (const value of [0, 50, 100]){
+    const py = y(value);
+    svg += `<line x1="${left}" y1="${py}" x2="${width-right}" y2="${py}" stroke="#334155" stroke-width="1"/>`;
+    svg += `<text x="${left-6}" y="${py+4}" fill="#94a3b8" font-size="10" text-anchor="end">${value}</text>`;
+  }
+  for (const item of series){
+    let segment = [];
+    const flush = () => {
+      if (segment.length > 1) svg += `<polyline points="${segment.join(" ")}" fill="none" stroke="${item.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+      segment = [];
+    };
+    points.forEach((point, index) => {
+      const value = point[item.key];
+      if (typeof value !== "number"){ flush(); return; }
+      const px = x(index), py = y(value);
+      segment.push(`${px},${py}`);
+      svg += `<circle cx="${px}" cy="${py}" r="2.7" fill="${item.color}"><title>${esc(tr("{date}: {value}%", {date:point.date, value}))}</title></circle>`;
+    });
+    flush();
+  }
+  for (const index of [0, Math.floor((points.length - 1) / 2), points.length - 1]){
+    if (index >= 0 && points[index]){
+      svg += `<text x="${x(index)}" y="${height-7}" fill="#94a3b8" font-size="10" text-anchor="middle">${esc(points[index].date.slice(5))}</text>`;
+    }
+  }
+  svg += `</svg>`;
+  const legend = series.map((item) => `<span class="trend-legend-item"><i class="trend-legend-dot" style="background:${item.color}"></i>${esc(item.label)}</span>`).join("");
+  return `<div class="trend-legend">${legend}</div>${svg}`;
+}
+
+function renderAdminSpeakingTrend(points){
+  const width = 720, height = 110, top = 6, bottom = 22;
+  const maxMinutes = Math.max(1, ...points.map((point) => point.speaking_minutes));
+  const slot = width / Math.max(1, points.length);
+  const barWidth = Math.max(2, slot * 0.68);
+  let svg = `<svg class="trend-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(tr("Daily speaking practice minutes"))}">`;
+  points.forEach((point, index) => {
+    const barHeight = (point.speaking_minutes / maxMinutes) * (height - top - bottom);
+    const barX = index * slot + (slot - barWidth) / 2;
+    const barY = height - bottom - barHeight;
+    svg += `<rect x="${barX}" y="${barY}" width="${barWidth}" height="${Math.max(1, barHeight)}" rx="2" fill="#38bdf8" opacity="${point.speaking_minutes ? 1 : 0.2}"><title>${esc(tr("{date}: {minutes} speaking minutes", {date:point.date, minutes:point.speaking_minutes}))}</title></rect>`;
+  });
+  for (const index of [0, Math.floor((points.length - 1) / 2), points.length - 1]){
+    if (index >= 0 && points[index]){
+      svg += `<text x="${index * slot + slot / 2}" y="${height-5}" fill="#94a3b8" font-size="10" text-anchor="middle">${esc(points[index].date.slice(5))}</text>`;
+    }
+  }
+  return svg + `</svg>`;
+}
+
+function renderAdminLearningProgress(progress){
+  const grouped = {};
+  for (const point of progress){
+    if (!grouped[point.language]) grouped[point.language] = [];
+    grouped[point.language].push(point);
+  }
+  const languages = Object.keys(grouped);
+  $("adminLearningProgress").innerHTML = languages.length
+    ? languages.map((code) => {
+        const label = LANGUAGE_LABELS[code] || code;
+        const points = grouped[code];
+        return `<div class="panel" style="margin:0;">
+          <strong>${esc(tr("Progress in {language}", {language:label}))}</strong>
+          <div class="muted" style="margin:4px 0 8px;">${esc(tr("Daily average scores; empty dates indicate no checks."))}</div>
+          <div id="adminSkillTrend_${esc(code)}"></div>
+          <div class="muted" style="margin-top:8px;">${esc(tr("Speaking practice time (minutes; not an assessed fluency score)"))}</div>
+          <div id="adminSpeakingTrend_${esc(code)}"></div>
+        </div>`;
+      }).join("")
+    : `<p class="muted" style="margin:0;">${esc(tr("No learning progress recorded in the last 30 days."))}</p>`;
+  for (const code of languages){
+    const points = grouped[code];
+    $("adminSkillTrend_" + code).innerHTML = renderAdminSkillTrend(points);
+    $("adminSpeakingTrend_" + code).innerHTML = renderAdminSpeakingTrend(points);
+  }
+}
+
 async function loadAdmin(){
   const alertEl = $("adminAlert");
   alertEl.classList.add("hidden");
@@ -2490,6 +2923,9 @@ async function loadAdmin(){
             <div class="hbar-bg"><div class="hbar-fill green" style="width:${Math.round(m.avg_mastery)}%"></div></div>
           </div>`).join("")
       : `<p class="muted" style="margin:0;">${esc(tr("No vocabulary checks recorded yet."))}</p>`;
+
+    renderAdminLanguageTable(d.learning_languages || []);
+    renderAdminLearningProgress(d.daily_language_progress || []);
 
     $("adminUserCount").textContent = tr("{count} total", {count:d.users.length});
     $("adminUsersTable").innerHTML = d.users.length
@@ -2622,7 +3058,7 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
 
     started_at = now_utc()
     tutor_session_id = start_tutor_session_record(user["id"], session_meta)
-    session_stats = {"level": level, "drills": 0, "errors": 0, "audio_in": 0, "audio_out": 0}
+    session_stats = {"level": level, "learning_language": learning_language, "drills": 0, "errors": 0, "audio_in": 0, "audio_out": 0}
 
     try:
         async with websockets.connect(GEMINI_LIVE_URL) as gemini_ws:
@@ -2686,7 +3122,7 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                                 mod_key = str(data.get("module_key") or "")
                                 detail = f"lvl={lvl}:{mod_key}"
                                 prompt = build_vocab_drill_prompt(mod_key, lvl, active_language)
-                            record_usage(user["id"], t, detail)
+                            record_usage(user["id"], t, detail, learning_language=active_language)
                             await gemini_ws.send(
                                 json.dumps(
                                     {

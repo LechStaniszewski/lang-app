@@ -23,7 +23,9 @@ Admin users see an **Admin** tab in the app (also directly reachable at `/admin`
 
 - Summary KPIs (total/active users, active logins, voice sessions & minutes, errors & mastery, vocab checks, pronunciation pass rate, tracked events)
 - Feature usage breakdown across all tools (voice sessions, drills, checks, reviews, exports, auth)
-- 14-day daily activity chart (events, voice sessions, errors, active users)
+- 30-day daily activity chart (events, voice sessions, errors, active users)
+- Per-language summary with average tutor level/focus settings, vocabulary mastery, grammar-error mastery, pronunciation pass rate, and voice tutoring time
+- 30-day per-language progress charts for vocabulary and pronunciation scores, grammar review success, and speaking practice minutes. Speaking time is a practice-duration indicator, not an assessed fluency score.
 - Error category mastery and vocabulary module breakdowns
 - Per-user statistics table with CSV export (`/api/admin/export.csv`)
 - Recent voice sessions (duration, drills, errors, audio chunks) and filterable activity log

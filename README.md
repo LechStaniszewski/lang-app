@@ -6,7 +6,7 @@ This repository packages the **English Tutor** FastAPI + Gemini Live API voice t
 - **Direct LAN access** on port `8199` (`http://<home-assistant-ip>:8199`)
 - **External reverse proxy access** (Nginx / Nginx Proxy Manager, Caddy, Traefik, Cloudflare Tunnel — at root `/` or under a subpath like `/tutor/`)
 - **Optional VPS HTTPS tunnel** (Nginx/TLS provisioning and reconnecting reverse SSH tunnel managed by the app)
-- **Admin dashboard** (per-user statistics, feature usage, 14-day activity trend, voice session metrics, error/vocab breakdowns, filterable activity log, and CSV export)
+- **Admin dashboard** (per-user statistics, feature usage, 30-day activity and skill trends by learning language, speaking practice time, voice session metrics, error/vocab breakdowns, filterable activity log, and CSV export)
 - **Multilingual lessons** (learn English, French, German, or Spanish with separate interface and learning-language selectors)
 - **Persistent storage** in `/data/tutor.db` (included in Home Assistant backups)
 
