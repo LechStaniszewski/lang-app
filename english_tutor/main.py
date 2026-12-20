@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.3").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.4").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -1683,6 +1683,62 @@ def _collect_admin_overview() -> dict:
                 """
             ).fetchall()
         }
+        user_language_sessions = {
+            (r["user_id"], r["learning_language"]): dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id, learning_language, COUNT(*) AS sessions,
+                       COALESCE(SUM(duration_sec), 0) AS total_sec,
+                       COALESCE(AVG(level), 0) AS avg_level,
+                       COALESCE(AVG(grammar_focus), 0) AS avg_grammar_focus,
+                       COALESCE(AVG(pronunciation_focus), 0) AS avg_pronunciation_focus,
+                       COALESCE(SUM(drills_triggered), 0) AS drills,
+                       COALESCE(SUM(errors_logged), 0) AS session_errors
+                FROM tutor_sessions
+                GROUP BY user_id, learning_language
+                """
+            ).fetchall()
+        }
+        user_language_errors = {
+            (r["user_id"], r["learning_language"]): dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id, learning_language, COUNT(*) AS total,
+                       COALESCE(SUM(mastered), 0) AS mastered,
+                       COALESCE(SUM(review_count), 0) AS reviews,
+                       SUM(CASE WHEN category = 'grammar' THEN 1 ELSE 0 END) AS grammar_total,
+                       SUM(CASE WHEN category = 'grammar' AND mastered = 1 THEN 1 ELSE 0 END) AS grammar_mastered
+                FROM error_logs
+                GROUP BY user_id, learning_language
+                """
+            ).fetchall()
+        }
+        user_language_vocab = {
+            (r["user_id"], r["learning_language"]): dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id, learning_language,
+                       COALESCE(SUM(verified_checks), 0) AS checks,
+                       COALESCE(AVG(mastery_score), 0) AS avg_mastery
+                FROM vocab_progress
+                GROUP BY user_id, learning_language
+                """
+            ).fetchall()
+        }
+        user_language_events = {
+            (r["user_id"], r["learning_language"]): dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id, learning_language,
+                       SUM(CASE WHEN feature = 'pronunciation_check' THEN 1 ELSE 0 END) AS pron_checks,
+                       SUM(CASE WHEN feature = 'pronunciation_check' AND detail LIKE 'passed:%' THEN 1 ELSE 0 END) AS pron_passed,
+                       SUM(CASE WHEN feature = 'error_review' THEN 1 ELSE 0 END) AS error_reviews
+                FROM usage_events
+                WHERE learning_language IS NOT NULL AND user_id IS NOT NULL
+                GROUP BY user_id, learning_language
+                """
+            ).fetchall()
+        }
         language_learner_rows = conn.execute(
             """
             SELECT learning_language, user_id FROM tutor_sessions
@@ -1707,6 +1763,60 @@ def _collect_admin_overview() -> dict:
         for r in user_language_rows:
             if r["learning_language"]:
                 user_languages.setdefault(r["user_id"], set()).add(r["learning_language"])
+        usernames_by_id = {row["id"]: row["username"] for row in user_rows}
+        user_learning_languages = []
+        for user_id, languages in sorted(user_languages.items()):
+            if user_id not in usernames_by_id:
+                continue
+            for code in sorted(languages):
+                key = (user_id, code)
+                sessions = user_language_sessions.get(key, {})
+                errors = user_language_errors.get(key, {})
+                vocab = user_language_vocab.get(key, {})
+                events = user_language_events.get(key, {})
+                pron_checks = int(events.get("pron_checks") or 0)
+                pron_passed = int(events.get("pron_passed") or 0)
+                grammar_total = int(errors.get("grammar_total") or 0)
+                grammar_mastered = int(errors.get("grammar_mastered") or 0)
+                user_learning_languages.append(
+                    {
+                        "user_id": user_id,
+                        "username": usernames_by_id[user_id],
+                        "code": code,
+                        "name": LANGUAGE_NAMES.get(code, code),
+                        "learners": 1,
+                        "sessions": int(sessions.get("sessions") or 0),
+                        "voice_minutes": round(float(sessions.get("total_sec") or 0) / 60.0, 1),
+                        "avg_level": round(float(sessions["avg_level"]), 1) if sessions.get("sessions") else None,
+                        "avg_grammar_focus": (
+                            round(float(sessions["avg_grammar_focus"]), 1) if sessions.get("sessions") else None
+                        ),
+                        "avg_pronunciation_focus": (
+                            round(float(sessions["avg_pronunciation_focus"]), 1)
+                            if sessions.get("sessions")
+                            else None
+                        ),
+                        "drills": int(sessions.get("drills") or 0),
+                        "session_errors": int(sessions.get("session_errors") or 0),
+                        "errors": int(errors.get("total") or 0),
+                        "errors_mastered": int(errors.get("mastered") or 0),
+                        "grammar_errors": grammar_total,
+                        "grammar_mastered": grammar_mastered,
+                        "grammar_mastery_rate": (
+                            round(grammar_mastered / grammar_total * 100.0, 1) if grammar_total else None
+                        ),
+                        "error_reviews": int(errors.get("reviews") or events.get("error_reviews") or 0),
+                        "vocab_checks": int(vocab.get("checks") or 0),
+                        "vocab_avg_mastery": (
+                            round(float(vocab.get("avg_mastery") or 0), 1) if vocab.get("checks") else None
+                        ),
+                        "pronunciation_checks": pron_checks,
+                        "pronunciation_passed": pron_passed,
+                        "pronunciation_pass_rate": (
+                            round(pron_passed / pron_checks * 100.0, 1) if pron_checks else None
+                        ),
+                    }
+                )
 
         level_rows = conn.execute(
             """
@@ -1774,17 +1884,17 @@ def _collect_admin_overview() -> dict:
         ).fetchall()
         daily_language_sessions_rows = conn.execute(
             """
-            SELECT substr(started_at, 1, 10) AS day, learning_language,
+            SELECT user_id, substr(started_at, 1, 10) AS day, learning_language,
                    COALESCE(SUM(duration_sec), 0) AS voice_seconds
             FROM tutor_sessions
             WHERE started_at >= ?
-            GROUP BY day, learning_language
+            GROUP BY user_id, day, learning_language
             """,
             (days[0],),
         ).fetchall()
         daily_skill_event_rows = conn.execute(
             """
-            SELECT substr(created_at, 1, 10) AS day, learning_language, feature, detail
+            SELECT user_id, substr(created_at, 1, 10) AS day, learning_language, feature, detail
             FROM usage_events
             WHERE created_at >= ?
               AND learning_language IS NOT NULL
@@ -1950,6 +2060,7 @@ def _collect_admin_overview() -> dict:
         )
 
     daily_skill_stats = {}
+    user_daily_skill_stats = {}
     for row in daily_skill_event_rows:
         key = (row["day"], row["learning_language"])
         stats = daily_skill_stats.setdefault(
@@ -1963,29 +2074,55 @@ def _collect_admin_overview() -> dict:
                 "pronunciation_checks": 0,
             },
         )
+        user_stats = None
+        if row["user_id"] is not None:
+            user_key = (row["user_id"], row["day"], row["learning_language"])
+            user_stats = user_daily_skill_stats.setdefault(
+                user_key,
+                {
+                    "vocabulary_scores": [],
+                    "grammar_reviews": 0,
+                    "grammar_passed": 0,
+                    "pronunciation_scores": [],
+                    "vocabulary_checks": 0,
+                    "pronunciation_checks": 0,
+                },
+            )
         detail = str(row["detail"] or "")
-        if row["feature"] == "vocab_check":
-            stats["vocabulary_checks"] += 1
-            try:
-                stats["vocabulary_scores"].append(int(detail.rsplit(":", 1)[-1]))
-            except ValueError:
-                pass
-        elif row["feature"] == "pronunciation_check":
-            stats["pronunciation_checks"] += 1
-            try:
-                stats["pronunciation_scores"].append(int(detail.rsplit(":", 1)[-1]))
-            except ValueError:
-                pass
-        elif row["feature"] == "error_review":
-            category, separator, outcome = detail.partition(":")
-            if separator and category == "grammar":
-                stats["grammar_reviews"] += 1
-                if outcome in {"good", "mastered"}:
-                    stats["grammar_passed"] += 1
+        for target in (stats, user_stats):
+            if target is None:
+                continue
+            if row["feature"] == "vocab_check":
+                target["vocabulary_checks"] += 1
+                try:
+                    target["vocabulary_scores"].append(int(detail.rsplit(":", 1)[-1]))
+                except ValueError:
+                    pass
+            elif row["feature"] == "pronunciation_check":
+                target["pronunciation_checks"] += 1
+                try:
+                    target["pronunciation_scores"].append(int(detail.rsplit(":", 1)[-1]))
+                except ValueError:
+                    pass
+            elif row["feature"] == "error_review":
+                category, separator, outcome = detail.partition(":")
+                if separator and category == "grammar":
+                    target["grammar_reviews"] += 1
+                    if outcome in {"good", "mastered"}:
+                        target["grammar_passed"] += 1
 
-    daily_language_minutes = {
-        (row["day"], row["learning_language"]): round(float(row["voice_seconds"] or 0) / 60.0, 1)
-        for row in daily_language_sessions_rows
+    daily_language_minutes = {}
+    user_daily_language_minutes = {}
+    for row in daily_language_sessions_rows:
+        key = (row["day"], row["learning_language"])
+        minutes = float(row["voice_seconds"] or 0) / 60.0
+        daily_language_minutes[key] = daily_language_minutes.get(key, 0.0) + minutes
+        if row["user_id"] is not None:
+            user_key = (row["user_id"], row["day"], row["learning_language"])
+            user_daily_language_minutes[user_key] = minutes
+    daily_language_minutes = {key: round(value, 1) for key, value in daily_language_minutes.items()}
+    user_daily_language_minutes = {
+        key: round(value, 1) for key, value in user_daily_language_minutes.items()
     }
     active_language_codes = sorted(
         {language for _, language in daily_skill_stats}
@@ -2013,6 +2150,37 @@ def _collect_admin_overview() -> dict:
                     "pronunciation_score": _safe_avg(pronunciation_scores) if pronunciation_scores else None,
                     "pronunciation_checks": int(stats.get("pronunciation_checks") or 0),
                     "speaking_minutes": daily_language_minutes.get((day, language), 0),
+                }
+            )
+
+    user_daily_language_progress = []
+    user_active_language_pairs = sorted(
+        {(user_id, language) for user_id, _, language in user_daily_skill_stats}
+        | {(user_id, language) for user_id, _, language in user_daily_language_minutes}
+    )
+    for user_id, language in user_active_language_pairs:
+        for day in days:
+            stats = user_daily_skill_stats.get((user_id, day, language), {})
+            vocabulary_scores = stats.get("vocabulary_scores", [])
+            pronunciation_scores = stats.get("pronunciation_scores", [])
+            grammar_reviews = int(stats.get("grammar_reviews") or 0)
+            user_daily_language_progress.append(
+                {
+                    "user_id": user_id,
+                    "username": usernames_by_id.get(user_id, ""),
+                    "date": day,
+                    "language": language,
+                    "vocabulary_score": _safe_avg(vocabulary_scores) if vocabulary_scores else None,
+                    "vocabulary_checks": int(stats.get("vocabulary_checks") or 0),
+                    "grammar_pass_rate": (
+                        round(int(stats.get("grammar_passed") or 0) / grammar_reviews * 100.0, 1)
+                        if grammar_reviews
+                        else None
+                    ),
+                    "grammar_reviews": grammar_reviews,
+                    "pronunciation_score": _safe_avg(pronunciation_scores) if pronunciation_scores else None,
+                    "pronunciation_checks": int(stats.get("pronunciation_checks") or 0),
+                    "speaking_minutes": user_daily_language_minutes.get((user_id, day, language), 0),
                 }
             )
 
@@ -2060,6 +2228,7 @@ def _collect_admin_overview() -> dict:
         category_stats["learners"].add(row["user_id"])
         vocabulary_test_user_categories.append(
             {
+                "user_id": row["user_id"],
                 "username": row["username"],
                 "category_key": row["category_key"],
                 "category": _vocab_test_category(row["category_key"])["title"],
@@ -2084,7 +2253,6 @@ def _collect_admin_overview() -> dict:
                 "tests": stats["tests"],
                 "questions_answered": questions,
                 "accuracy": accuracy,
-                "level": _vocab_test_level(accuracy) if questions else 0,
                 "level": _vocab_test_level(accuracy) if questions else 0,
                 "time_spent_sec": round(stats["duration_sec"], 1),
             }
@@ -2175,6 +2343,8 @@ def _collect_admin_overview() -> dict:
         "vocabulary_test_daily_progress": vocabulary_test_daily_progress,
         "learning_languages": learning_languages,
         "daily_language_progress": daily_language_progress,
+        "user_learning_languages": user_learning_languages,
+        "user_daily_language_progress": user_daily_language_progress,
         "level_breakdown": level_breakdown,
         "practice_outcomes": practice_outcomes,
         "daily_activity": daily_activity,
@@ -2401,7 +2571,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v13";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v14";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2541,8 +2711,8 @@ PWA_HTML = """<!doctype html>
       body.admin-mode #authBox, body.admin-mode #appBox { display:none !important; }
       body.admin-mode .desktop-notice { display:flex; min-height:calc(100vh - 24px); margin:0 auto; }
       .vocab-test-category-grid,.vocab-test-question-grid { grid-template-columns:1fr; }
-      #learnerVocabulary .row { align-items:stretch; }
-      #learnerVocabulary button { min-height:46px; }
+      #tab-vocabtest .row { align-items:stretch; }
+      #tab-vocabtest button { min-height:46px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
@@ -2578,7 +2748,7 @@ PWA_HTML = """<!doctype html>
   </div>
   <div id="authBox" class="panel" style="max-width:480px;margin:32px auto;">
     <h2 style="margin:0 0 6px;" data-i18n="English Tutor">English Tutor</h2>
-    <p class="muted" style="margin:0 0 12px;" data-i18n="Sign in to open the administrator dashboard or your vocabulary test.">Sign in to open the administrator dashboard or your vocabulary test.</p>
+    <p class="muted" style="margin:0 0 12px;" data-i18n="Sign in to start a voice tutoring session and continue your learning.">Sign in to start a voice tutoring session and continue your learning.</p>
     <form id="authForm" class="slider-grid">
       <input id="authUser" data-i18n-placeholder="Username (2+ chars)" placeholder="Username (2+ chars)" autocomplete="username" required />
       <input id="authPass" type="password" data-i18n-placeholder="Password (4+ chars)" placeholder="Password (4+ chars)" autocomplete="current-password" required />
@@ -2605,6 +2775,7 @@ PWA_HTML = """<!doctype html>
       <button data-tab="tutor" class="active" type="button" aria-current="page"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3a3 3 0 0 0 3 3h1v-6H6"/><path d="M12 3a7 7 0 0 1 7 7v3a3 3 0 0 1-3 3h-1v-6h3"/><path d="M9 19h6"/></svg><span data-i18n="Tutor">Tutor</span></button>
       <button data-tab="errors" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="Errors & Drills">Errors & Drills</span></button>
       <button data-tab="vocab" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Z"/><path d="M4 17a2.5 2.5 0 0 1 2.5-2.5H20M8 7h8"/></svg><span data-i18n="Vocabulary">Vocabulary</span></button>
+      <button data-tab="vocabtest" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="m8 10 2 2 4-4M8 16h8"/></svg><span data-i18n="Vocabulary Test">Vocabulary Test</span></button>
       <button id="adminTabBtn" data-tab="admin" class="hidden" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span data-i18n="Admin">Admin</span></button>
     </nav>
 
@@ -2623,6 +2794,8 @@ PWA_HTML = """<!doctype html>
           <button id="drillBtn" class="secondary" type="button" data-i18n="Grammar Drill">Grammar Drill</button>
           <button id="pronDrillBtn" class="secondary" type="button" data-i18n="Perfect Pronunciation">Perfect Pronunciation</button>
           <button id="errDrillBtn" class="secondary" type="button" data-i18n="Eliminate Errors Drill">Eliminate Errors Drill</button>
+          <button id="openVocabPracticeBtn" class="secondary" type="button" data-i18n="Open Vocabulary Practice">Open Vocabulary Practice</button>
+          <button id="openVocabTestBtn" class="secondary" type="button" data-i18n="Configure Vocabulary Test">Configure Vocabulary Test</button>
           <button id="clearLiveBtn" class="secondary" type="button" data-i18n="Clear Live Fixes">Clear Live Fixes</button>
         </div>
       </details>
@@ -2706,7 +2879,7 @@ PWA_HTML = """<!doctype html>
       <p class="muted" style="margin-bottom:0;" data-i18n="This account is not allowed to view the admin dashboard. Ask an administrator to add your username to admin_users.">This account is not allowed to view the admin dashboard. Ask an administrator to add your username to admin_users.</p>
     </div>
 
-    <section id="learnerVocabulary" class="hidden">
+    <section id="tab-vocabtest" class="hidden">
       <div class="panel">
         <div class="row between" style="margin-bottom:8px;">
           <div>
@@ -2830,6 +3003,35 @@ PWA_HTML = """<!doctype html>
           <span class="muted" data-i18n="Scores and speaking time by language">Scores and speaking time by language</span>
         </div>
         <div id="adminLearningProgress" class="two-col"></div>
+      </div>
+
+      <div class="panel">
+        <div class="row between" style="margin-bottom:10px;">
+          <div>
+            <strong data-i18n="Per-user learning details">Per-user learning details</strong>
+            <div class="muted" data-i18n="Choose a user to review their individual learning statistics.">Choose a user to review their individual learning statistics.</div>
+          </div>
+          <label class="muted" for="adminUserDetailSelect">
+            <span data-i18n="Select user">Select user</span>
+            <select id="adminUserDetailSelect" style="margin-left:6px;min-width:180px;"></select>
+          </label>
+        </div>
+        <h3 id="adminUserDetailTitle" style="margin:8px 0;"></h3>
+        <div id="adminUserDetailSummary" class="kpi-grid"></div>
+        <div class="two-col" style="margin-top:12px;">
+          <div class="panel">
+            <strong data-i18n="Learning by Language">Learning by Language</strong>
+            <div id="adminUserLanguageTable" class="table-wrap" style="margin-top:8px;"></div>
+          </div>
+          <div class="panel">
+            <strong data-i18n="Vocabulary test by category">Vocabulary test by category</strong>
+            <div id="adminUserVocabularyCategories" class="table-wrap" style="margin-top:8px;"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <strong data-i18n="Learning Progress (Last 30 Days)">Learning Progress (Last 30 Days)</strong>
+          <div id="adminUserLearningProgress" class="two-col" style="margin-top:8px;"></div>
+        </div>
       </div>
 
       <div class="panel">
@@ -2976,7 +3178,28 @@ async function api(path, opts={}){
   return text ? JSON.parse(text) : {};
 }
 
+const TAB_NAMES = ["tutor", "errors", "vocab", "vocabtest", "admin"];
 let displayedUser=null, currentAdminDashboard=null;
+
+function showTab(tab, scroll=false){
+  document.querySelectorAll(".tabs button").forEach((button) => {
+    const active = button.dataset.tab === tab;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  TAB_NAMES.forEach((name) => $(`tab-${name}`).classList.toggle("hidden", name !== tab));
+  if (tab === "errors") loadErrors();
+  if (tab === "vocab") loadVocab();
+  if (tab === "vocabtest") loadVocabularyTest();
+  if (tab === "admin") loadAdmin();
+  if (scroll){
+    window.scrollTo({
+      top:0,
+      behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }
+}
 
 function updateLoggedInView(force=false){
   if (!displayedUser) return;
@@ -2987,15 +3210,16 @@ function updateLoggedInView(force=false){
   currentAdminDashboard = showAdminDashboard;
   document.body.classList.toggle("admin-mode", showAdminDashboard);
   document.body.classList.toggle("learner-mode", !showAdminDashboard);
-  $("learnerVocabulary").classList.toggle("hidden", showAdminDashboard);
-  $("tab-admin").classList.toggle("hidden", !showAdminDashboard);
+  $("adminTabBtn").classList.toggle("hidden", !showAdminDashboard);
   if (viewChanged){
     if (showAdminDashboard){
-      loadAdmin();
+      document.querySelector(".tabs").classList.add("hidden");
+      showTab("admin");
       if ($("adminAutoRefresh").checked && !adminTimer) adminTimer = setInterval(loadAdmin, 30000);
     } else {
       if (adminTimer){ clearInterval(adminTimer); adminTimer = null; }
-      loadVocabularyTest();
+      document.querySelector(".tabs").classList.remove("hidden");
+      showTab("tutor");
     }
   }
 }
@@ -3008,7 +3232,6 @@ function showLoggedIn(user){
   if (user.ingress_user) $("logoutBtn").classList.add("hidden");
   else $("logoutBtn").classList.remove("hidden");
   $("adminAccessDenied").classList.add("hidden");
-  document.querySelector(".tabs").classList.add("hidden");
   displayedUser = user;
   updateLoggedInView(true);
 }
@@ -3036,24 +3259,11 @@ $("authForm").onsubmit = (e) => { e.preventDefault(); submitAuth("login"); };
 $("regBtn").onclick = () => submitAuth("register");
 $("logoutBtn").onclick = async () => { await api("/api/auth/logout", { method:"POST" }); location.reload(); };
 
-document.querySelectorAll(".tabs button").forEach((b) => {
-  b.onclick = () => {
-    document.querySelectorAll(".tabs button").forEach((x) => {
-      x.classList.remove("active");
-      x.removeAttribute("aria-current");
-    });
-    b.classList.add("active");
-    b.setAttribute("aria-current", "page");
-    ["tutor","errors","vocab","admin"].forEach((t) => $("tab-"+t).classList.toggle("hidden", b.dataset.tab !== t));
-    if (b.dataset.tab === "errors") loadErrors();
-    if (b.dataset.tab === "vocab") loadVocab();
-    if (b.dataset.tab === "admin") loadAdmin();
-    window.scrollTo({
-      top:0,
-      behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    });
-  };
+document.querySelectorAll(".tabs button").forEach((button) => {
+  button.onclick = () => showTab(button.dataset.tab, true);
 });
+$("openVocabPracticeBtn").onclick = () => showTab("vocab", true);
+$("openVocabTestBtn").onclick = () => showTab("vocabtest", true);
 
 function syncSliders(){
   const l = +$("lvl").value;
@@ -3742,16 +3952,18 @@ function renderAdminEventsTable(){
     : `<p class="muted" style="margin:0;">${esc(tr("No tracked activity events yet."))}</p>`;
 }
 
-function renderAdminLanguageTable(languages){
-  $("adminLanguageTable").innerHTML = languages.length
+function renderAdminLanguageTable(languages, containerId="adminLanguageTable", includeLearners=true){
+  const learnerHeader = includeLearners ? `<th>${tr("Learners")}</th>` : "";
+  const learnerCell = (language) => includeLearners ? `<td>${language.learners}</td>` : "";
+  $(containerId).innerHTML = languages.length
     ? `<table><thead><tr>
-        <th>${tr("Language")}</th><th>${tr("Learners")}</th><th>${tr("Voice Sessions")}</th>
+        <th>${tr("Language")}</th>${learnerHeader}<th>${tr("Voice Sessions")}</th>
         <th>${tr("Speaking Time")}</th><th>${tr("Avg. Tutor Level / Focus")}</th><th>${tr("Grammar Error Mastery")}</th>
         <th>${tr("Vocabulary Mastery")}</th><th>${tr("Pronunciation Pass Rate")}</th>
       </tr></thead><tbody>`
       + languages.map((language) => `<tr>
           <td><strong>${esc(LANGUAGE_LABELS[language.code] || language.name)}</strong></td>
-          <td>${language.learners}</td>
+          ${learnerCell(language)}
           <td>${language.sessions}</td>
           <td>${language.voice_minutes} ${tr("min")}</td>
           <td>${language.avg_level == null ? "—" : `L${language.avg_level} · G${language.avg_grammar_focus}/P${language.avg_pronunciation_focus}`}</td>
@@ -3845,31 +4057,81 @@ function renderAdminSpeakingTrend(points){
   return svg + `</svg>`;
 }
 
-function renderAdminLearningProgress(progress){
+function renderAdminLearningProgress(progress, containerId="adminLearningProgress", idPrefix="admin"){
   const grouped = {};
   for (const point of progress){
     if (!grouped[point.language]) grouped[point.language] = [];
     grouped[point.language].push(point);
   }
   const languages = Object.keys(grouped);
-  $("adminLearningProgress").innerHTML = languages.length
+  $(containerId).innerHTML = languages.length
     ? languages.map((code) => {
         const label = LANGUAGE_LABELS[code] || code;
         const points = grouped[code];
         return `<div class="panel" style="margin:0;">
           <strong>${esc(tr("Progress in {language}", {language:label}))}</strong>
           <div class="muted" style="margin:4px 0 8px;">${esc(tr("Daily average scores; empty dates indicate no checks."))}</div>
-          <div id="adminSkillTrend_${esc(code)}"></div>
+          <div id="${esc(idPrefix)}SkillTrend_${esc(code)}"></div>
           <div class="muted" style="margin-top:8px;">${esc(tr("Speaking practice time (minutes; not an assessed fluency score)"))}</div>
-          <div id="adminSpeakingTrend_${esc(code)}"></div>
+          <div id="${esc(idPrefix)}SpeakingTrend_${esc(code)}"></div>
         </div>`;
       }).join("")
     : `<p class="muted" style="margin:0;">${esc(tr("No learning progress recorded in the last 30 days."))}</p>`;
   for (const code of languages){
     const points = grouped[code];
-    $("adminSkillTrend_" + code).innerHTML = renderAdminSkillTrend(points);
-    $("adminSpeakingTrend_" + code).innerHTML = renderAdminSpeakingTrend(points);
+    $(`${idPrefix}SkillTrend_${code}`).innerHTML = renderAdminSkillTrend(points);
+    $(`${idPrefix}SpeakingTrend_${code}`).innerHTML = renderAdminSpeakingTrend(points);
   }
+}
+
+function renderAdminUserDetails(data, userId){
+  const user = data.users.find((item) => String(item.id) === String(userId));
+  if (!user){
+    $("adminUserDetailTitle").textContent = "";
+    $("adminUserDetailSummary").innerHTML = "";
+    renderAdminLanguageTable([], "adminUserLanguageTable", false);
+    renderAdminLearningProgress([], "adminUserLearningProgress", "adminUser");
+    $("adminUserVocabularyCategories").innerHTML = `<p class="muted">${esc(tr("No category tests completed yet."))}</p>`;
+    return;
+  }
+  $("adminUserDetailTitle").textContent = tr("Learning details for {user}", {user:user.username});
+  const metrics = [
+    [tr("Active Logins"), user.active_sessions, tr("Valid session tokens")],
+    [tr("Voice Sessions"), user.voice_sessions, `${user.voice_minutes} ${tr("min")}`],
+    [tr("Drills"), user.drills_total, ""],
+    [tr("Errors (M/T)"), `${user.errors_mastered}/${user.errors_total}`, `${user.errors_reviews} ${tr("Reviews")}`],
+    [tr("Vocab Checks"), user.vocab_checks, tr("Avg mastery {percent}%", {percent:user.vocab_avg_mastery})],
+    [tr("Vocabulary Tests"), user.vocabulary_tests, `${user.vocabulary_test_minutes} ${tr("min")}`],
+    [tr("Pron Pass"), user.pron_checks ? `${user.pron_pass_rate}%` : "—", `${user.pron_checks} ${tr("checks")}`],
+    [tr("Events"), user.total_events, ""],
+  ];
+  $("adminUserDetailSummary").innerHTML = metrics.map(([label, value, detail]) => `
+    <div class="kpi"><div class="kpi-lbl">${esc(label)}</div><div class="kpi-val">${esc(value)}</div><div class="kpi-sub">${esc(detail)}</div></div>
+  `).join("");
+  renderAdminLanguageTable(
+    data.user_learning_languages.filter((item) => item.user_id === user.id),
+    "adminUserLanguageTable",
+    false,
+  );
+  renderAdminLearningProgress(
+    data.user_daily_language_progress.filter((item) => item.user_id === user.id),
+    "adminUserLearningProgress",
+    "adminUser",
+  );
+  const categories = data.vocabulary_test_user_categories.filter((item) => item.user_id === user.id);
+  $("adminUserVocabularyCategories").innerHTML = categories.length
+    ? `<table><thead><tr><th>${tr("Category")}</th><th>${tr("Tests")}</th><th>${tr("Words tested")}</th><th>${tr("Accuracy")}</th><th>${tr("Estimated level")}</th><th>${tr("Time spent")}</th><th>${tr("Last test")}</th></tr></thead><tbody>`
+      + categories.map((item) => `<tr>
+          <td><strong>${esc(item.category)}</strong></td>
+          <td>${item.tests}</td>
+          <td>${item.questions_answered}</td>
+          <td>${item.accuracy}%</td>
+          <td>L${item.level}</td>
+          <td>${fmtDur(item.time_spent_sec)}</td>
+          <td class="muted">${fmtTime(item.last_test_at)}</td>
+        </tr>`).join("")
+      + `</tbody></table>`
+    : `<p class="muted">${esc(tr("No category tests completed yet."))}</p>`;
 }
 
 async function loadAdmin(){
@@ -3994,6 +4256,17 @@ async function loadAdmin(){
           </tr>`).join("")
         + `</tbody></table>`
       : `<p class="muted" style="margin:0;">${esc(tr("No users yet."))}</p>`;
+
+    const userDetailSelect = $("adminUserDetailSelect");
+    const previousDetailUserId = userDetailSelect.value;
+    userDetailSelect.innerHTML = d.users
+      .map((user) => `<option value="${user.id}">${esc(user.username)}</option>`)
+      .join("");
+    const selectedDetailUser = d.users.find((user) => String(user.id) === previousDetailUserId) || d.users[0];
+    userDetailSelect.disabled = !selectedDetailUser;
+    userDetailSelect.value = selectedDetailUser ? String(selectedDetailUser.id) : "";
+    userDetailSelect.onchange = () => renderAdminUserDetails(d, userDetailSelect.value);
+    renderAdminUserDetails(d, userDetailSelect.value);
 
     $("adminSessionsTable").innerHTML = d.recent_sessions.length
       ? `<table><thead><tr><th>${tr("Started")}</th><th>${tr("User")}</th><th>${tr("Level")}</th><th>${tr("Learning")}</th><th>${tr("Duration")}</th><th>${tr("Drills")}</th><th>${tr("Errors")}</th><th>${tr("Audio In/Out")}</th><th>${tr("Status")}</th></tr></thead><tbody>`

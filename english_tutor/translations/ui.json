@@ -273,6 +273,14 @@
     "Active vocabulary test not found.": "Test de vocabulaire actif introuvable.",
     "Submit one answer for every test question.": "Fournissez une réponse pour chaque question.",
     "This vocabulary test has already been completed.": "Ce test de vocabulaire est déjà terminé.",
+    "Per-user learning details": "Détails d’apprentissage par utilisateur",
+    "Choose a user to review their individual learning statistics.": "Choisissez un utilisateur pour consulter ses statistiques d’apprentissage individuelles.",
+    "Select user": "Sélectionner un utilisateur",
+    "Learning details for {user}": "Détails d’apprentissage de {user}",
+    "Sign in to start a voice tutoring session and continue your learning.": "Connectez-vous pour commencer une séance de tutorat vocal et poursuivre votre apprentissage.",
+    "Vocabulary Test": "Test de vocabulaire",
+    "Open Vocabulary Practice": "Ouvrir la pratique du vocabulaire",
+    "Configure Vocabulary Test": "Configurer le test de vocabulaire",
     "Other": "Autre"
   },
   "de": {
@@ -549,6 +557,14 @@
     "Active vocabulary test not found.": "Aktiver Vokabeltest nicht gefunden.",
     "Submit one answer for every test question.": "Gib für jede Testfrage eine Antwort an.",
     "This vocabulary test has already been completed.": "Dieser Vokabeltest wurde bereits abgeschlossen.",
+    "Per-user learning details": "Lernstatistiken pro Benutzer",
+    "Choose a user to review their individual learning statistics.": "Wähle einen Benutzer aus, um dessen individuelle Lernstatistiken anzusehen.",
+    "Select user": "Benutzer auswählen",
+    "Learning details for {user}": "Lernstatistiken für {user}",
+    "Sign in to start a voice tutoring session and continue your learning.": "Melde dich an, um eine Sprachlernsitzung zu starten und weiterzulernen.",
+    "Vocabulary Test": "Vokabeltest",
+    "Open Vocabulary Practice": "Wortschatztraining öffnen",
+    "Configure Vocabulary Test": "Vokabeltest konfigurieren",
     "Other": "Sonstiges"
   },
   "es": {
@@ -825,6 +841,14 @@
     "Active vocabulary test not found.": "No se encontró una prueba de vocabulario activa.",
     "Submit one answer for every test question.": "Indica una respuesta para cada pregunta.",
     "This vocabulary test has already been completed.": "Esta prueba de vocabulario ya se completó.",
+    "Per-user learning details": "Detalles de aprendizaje por usuario",
+    "Choose a user to review their individual learning statistics.": "Elige un usuario para consultar sus estadísticas de aprendizaje individuales.",
+    "Select user": "Seleccionar usuario",
+    "Learning details for {user}": "Detalles de aprendizaje de {user}",
+    "Sign in to start a voice tutoring session and continue your learning.": "Inicia sesión para comenzar una sesión de tutoría por voz y continuar aprendiendo.",
+    "Vocabulary Test": "Prueba de vocabulario",
+    "Open Vocabulary Practice": "Abrir práctica de vocabulario",
+    "Configure Vocabulary Test": "Configurar prueba de vocabulario",
     "Other": "Otro"
   }
 }

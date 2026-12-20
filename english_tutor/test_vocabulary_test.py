@@ -105,6 +105,107 @@ class VocabularyTestTests(unittest.TestCase):
             )
         self.assertEqual(missing_answer.exception.status_code, 422)
 
+    def test_admin_overview_keeps_language_stats_and_progress_per_user(self):
+        created_at = main.iso_now()
+        with main.get_db() as conn:
+            conn.executemany(
+                """
+                INSERT INTO tutor_sessions (
+                    user_id, learning_language, level, grammar_focus, pronunciation_focus,
+                    drills_triggered, errors_logged, started_at, ended_at, duration_sec
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (1, "en", 4, 4, 5, 2, 1, created_at, created_at, 120),
+                    (2, "en", 8, 8, 7, 5, 2, created_at, created_at, 300),
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO error_logs (
+                    user_id, original, correction, explanation, category,
+                    learning_language, mastered, review_count, created_at
+                ) VALUES (?, ?, ?, ?, 'grammar', 'en', ?, ?, ?)
+                """,
+                [
+                    (1, "I has", "I have", "Use have", 1, 2, created_at),
+                    (2, "They is", "They are", "Use are", 0, 1, created_at),
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO vocab_progress (
+                    user_id, module_key, word_id, learning_language,
+                    mastery_score, verified_checks, updated_at
+                ) VALUES (?, 'basics', ?, 'en', ?, ?, ?)
+                """,
+                [
+                    (1, "word-one", 80, 2, created_at),
+                    (2, "word-two", 20, 1, created_at),
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO usage_events (user_id, feature, detail, created_at, learning_language)
+                VALUES (?, ?, ?, ?, 'en')
+                """,
+                [
+                    (1, "vocab_check", "score:80", created_at),
+                    (1, "pronunciation_check", "passed:90", created_at),
+                    (1, "error_review", "grammar:good", created_at),
+                    (2, "vocab_check", "score:20", created_at),
+                    (2, "pronunciation_check", "failed:70", created_at),
+                    (2, "error_review", "grammar:retry", created_at),
+                ],
+            )
+
+        overview = main._collect_admin_overview()
+        aggregate = next(item for item in overview["learning_languages"] if item["code"] == "en")
+        learner = next(
+            item for item in overview["user_learning_languages"]
+            if item["user_id"] == 1 and item["code"] == "en"
+        )
+        other = next(
+            item for item in overview["user_learning_languages"]
+            if item["user_id"] == 2 and item["code"] == "en"
+        )
+        self.assertEqual((aggregate["sessions"], aggregate["voice_minutes"]), (2, 7.0))
+        self.assertEqual((learner["sessions"], learner["voice_minutes"], learner["avg_level"]), (1, 2.0, 4.0))
+        self.assertEqual((other["sessions"], other["voice_minutes"], other["avg_level"]), (1, 5.0, 8.0))
+        self.assertEqual(
+            (learner["grammar_mastery_rate"], learner["vocab_avg_mastery"], learner["pronunciation_pass_rate"]),
+            (100.0, 80.0, 100.0),
+        )
+        self.assertEqual(
+            (other["grammar_mastery_rate"], other["vocab_avg_mastery"], other["pronunciation_pass_rate"]),
+            (0.0, 20.0, 0.0),
+        )
+
+        today = main.now_utc().date().isoformat()
+        learner_daily = next(
+            item for item in overview["user_daily_language_progress"]
+            if item["user_id"] == 1 and item["date"] == today and item["language"] == "en"
+        )
+        other_daily = next(
+            item for item in overview["user_daily_language_progress"]
+            if item["user_id"] == 2 and item["date"] == today and item["language"] == "en"
+        )
+        self.assertEqual(
+            (learner_daily["vocabulary_score"], learner_daily["grammar_pass_rate"], learner_daily["pronunciation_score"]),
+            (80.0, 100.0, 90.0),
+        )
+        self.assertEqual(learner_daily["speaking_minutes"], 2.0)
+        self.assertEqual(
+            (other_daily["vocabulary_score"], other_daily["grammar_pass_rate"], other_daily["pronunciation_score"]),
+            (20.0, 0.0, 70.0),
+        )
+        self.assertEqual(other_daily["speaking_minutes"], 5.0)
+        aggregate_daily = next(
+            item for item in overview["daily_language_progress"]
+            if item["date"] == today and item["language"] == "en"
+        )
+        self.assertEqual(aggregate_daily["speaking_minutes"], 7.0)
+
     def test_incorrect_answers_affect_level_and_completed_tests_cannot_be_replayed(self):
         started = main.start_vocabulary_test(
             main.VocabularyTestStartPayload(category_key="food"),
