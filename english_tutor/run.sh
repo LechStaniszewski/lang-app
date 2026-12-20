@@ -16,10 +16,11 @@ if bashio::config.has_value 'admin_users'; then
 else
     export ADMIN_USERS=""
 fi
-export APP_VERSION="1.0.6"
+export APP_VERSION="1.0.7"
 export TUTOR_DB_PATH="/data/tutor.db"
 export INGRESS_TRUSTED_IPS="172.30.32.2"
 LOG_LEVEL="$(bashio::config 'log_level')"
+export UI_LANGUAGE="$(bashio::config 'ui_language')"
 
 # Remove the path option introduced in 1.0.4; tunnel credentials now come from the key field.
 if bashio::jq.exists "$(bashio::app.options)" ".tunnel_ssh_key_path"; then

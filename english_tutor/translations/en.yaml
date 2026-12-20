@@ -23,6 +23,9 @@ configuration:
   log_level:
     name: Log Level
     description: Uvicorn HTTP and WebSocket logging verbosity.
+  ui_language:
+    name: Interface language
+    description: Default language for the English Tutor interface. Users can change it in the app.
   tunnel_enabled:
     name: Enable VPS reverse SSH tunnel
     description: >-

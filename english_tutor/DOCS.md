@@ -9,9 +9,12 @@ AI voice English tutor powered by the Gemini Live API, with real-time error trac
 | `gemini_api_key` | *(unset)* | Your Google Gemini API key. Required for live voice sessions and AI grading; offline fallback checks work without it. |
 | `gemini_live_model` | `models/gemini-live-1` | Gemini Live model identifier for real-time audio. |
 | `gemini_check_model` | `gemini-2.5-flash` | Gemini model identifier for vocabulary and pronunciation grading. |
+| `ui_language` | `en` | Default interface language (`en`, `fr`, `de`, `es`). Each user can override it with the in-app language selector. |
 | `trust_ingress_user` | `false` | When `true`, users opening the app from the Home Assistant sidebar (Ingress) are signed in automatically using their Home Assistant username. Direct LAN and external reverse proxy requests still require username/password login. |
 | `admin_users` | *(unset)* | Optional comma-separated usernames allowed to view the **Admin** dashboard (e.g. `leszek,alice`). When unset, the first registered user is automatically admin. |
 | `log_level` | `info` | Uvicorn log verbosity (`debug`, `info`, `warning`, `error`). |
+
+The language selector changes interface labels and messages. Tutoring conversations and learning material remain in English.
 
 ## Admin Dashboard
 

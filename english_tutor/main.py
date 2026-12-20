@@ -32,7 +32,13 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.0.6").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.0.7").strip()
+DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
+if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
+    DEFAULT_UI_LANGUAGE = "en"
+UI_TRANSLATIONS = json.loads(
+    (Path(__file__).parent / "translations" / "ui.json").read_text(encoding="utf-8")
+)
 ADMIN_USERS = {
     u.strip().lower()
     for u in os.getenv("ADMIN_USERS", "").split(",")
@@ -1627,7 +1633,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v8";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v9";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -1638,7 +1644,7 @@ self.addEventListener("fetch", (e) => {
 });"""
 
 PWA_HTML = """<!doctype html>
-<html lang="en">
+<html lang="__DEFAULT_UI_LANGUAGE__">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -1700,61 +1706,72 @@ PWA_HTML = """<!doctype html>
     .badge-admin { color:#fbbf24; border-color:#92400e; }
     .badge-warn { color:#fca5a5; border-color:#991b1b; }
     .hidden { display:none; }
+    .language-picker { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-bottom:8px; }
+    .language-picker label { color:#94a3b8; font-size:13px; }
   </style>
 </head>
 <body>
+  <div class="language-picker">
+    <label for="languageSelect" data-i18n="Language">Language</label>
+    <select id="languageSelect" aria-label="Language" data-i18n-aria-label="Language">
+      <option value="en">English</option>
+      <option value="fr">Français</option>
+      <option value="de">Deutsch</option>
+      <option value="es">Español</option>
+    </select>
+  </div>
   <div id="authBox" class="panel" style="max-width:480px;margin:32px auto;">
-    <h2 style="margin:0 0 6px;">English Tutor</h2>
-    <p class="muted" style="margin:0 0 12px;">Sign in or create a local profile to save your error history, drills, and verified topic mastery.</p>
+    <h2 style="margin:0 0 6px;" data-i18n="English Tutor">English Tutor</h2>
+    <p class="muted" style="margin:0 0 12px;" data-i18n="Sign in or create a local profile to save your error history, drills, and verified topic mastery.">Sign in or create a local profile to save your error history, drills, and verified topic mastery.</p>
     <form id="authForm" class="slider-grid">
-      <input id="authUser" placeholder="Username (2+ chars)" autocomplete="username" required />
-      <input id="authPass" type="password" placeholder="Password (4+ chars)" autocomplete="current-password" required />
+      <input id="authUser" data-i18n-placeholder="Username (2+ chars)" placeholder="Username (2+ chars)" autocomplete="username" required />
+      <input id="authPass" type="password" data-i18n-placeholder="Password (4+ chars)" placeholder="Password (4+ chars)" autocomplete="current-password" required />
       <div class="row" style="margin:0;">
-        <button id="loginBtn" type="submit">Login</button>
-        <button id="regBtn" class="secondary" type="button">Create Account</button>
+        <button id="loginBtn" type="submit" data-i18n="Login">Login</button>
+        <button id="regBtn" class="secondary" type="button" data-i18n="Create Account">Create Account</button>
       </div>
     </form>
     <div id="authMsg" class="err-banner hidden" style="margin-top:10px;"></div>
-    <p id="httpsHint" class="muted hidden" style="margin:10px 0 0;">Tip: browsers require HTTPS (or localhost) for microphone access. For voice sessions, open via Home Assistant Ingress over HTTPS or your reverse proxy.</p>
+    <p id="httpsHint" class="muted hidden" style="margin:10px 0 0;" data-i18n="Tip: browsers require HTTPS (or localhost) for microphone access. For voice sessions, open via Home Assistant Ingress over HTTPS or your reverse proxy.">Tip: browsers require HTTPS (or localhost) for microphone access. For voice sessions, open via Home Assistant Ingress over HTTPS or your reverse proxy.</p>
   </div>
 
   <div id="appBox" class="hidden">
     <div class="row between panel" style="padding:10px 14px;">
       <div class="row" style="margin:0;">
         <strong id="whoAmI"></strong>
-        <span id="statusPill" class="pill">Ready</span>
+        <span id="statusPill" class="pill" data-i18n="Ready">Ready</span>
         <span id="duePill" class="pill">0 due errors</span>
       </div>
-      <button id="logoutBtn" class="secondary" type="button">Logout</button>
+      <button id="logoutBtn" class="secondary" type="button" data-i18n="Logout">Logout</button>
     </div>
 
     <div class="row tabs">
-      <button data-tab="tutor" class="active" type="button">Tutor</button>
-      <button data-tab="errors" type="button">Errors & Drills</button>
-      <button data-tab="vocab" type="button">Vocabulary</button>
-      <button id="adminTabBtn" data-tab="admin" class="hidden" type="button">Admin</button>
+      <button data-tab="tutor" class="active" type="button" data-i18n="Tutor">Tutor</button>
+      <button data-tab="errors" type="button" data-i18n="Errors & Drills">Errors & Drills</button>
+      <button data-tab="vocab" type="button" data-i18n="Vocabulary">Vocabulary</button>
+      <button id="adminTabBtn" data-tab="admin" class="hidden" type="button" data-i18n="Admin">Admin</button>
     </div>
 
     <section id="tab-tutor">
       <div class="panel">
         <div class="row" style="margin-bottom:14px;">
-          <button id="toggleBtn" type="button">Start Session</button>
-          <button id="drillBtn" class="secondary" type="button">Grammar Drill</button>
-          <button id="pronDrillBtn" class="secondary" type="button">Perfect Pronunciation</button>
-          <button id="errDrillBtn" class="secondary" type="button">Eliminate Errors Drill</button>
-          <button id="clearLiveBtn" class="secondary" type="button">Clear Live Fixes</button>
+          <button id="toggleBtn" type="button" data-i18n="Start Session">Start Session</button>
+          <button id="drillBtn" class="secondary" type="button" data-i18n="Grammar Drill">Grammar Drill</button>
+          <button id="pronDrillBtn" class="secondary" type="button" data-i18n="Perfect Pronunciation">Perfect Pronunciation</button>
+          <button id="errDrillBtn" class="secondary" type="button" data-i18n="Eliminate Errors Drill">Eliminate Errors Drill</button>
+          <button id="clearLiveBtn" class="secondary" type="button" data-i18n="Clear Live Fixes">Clear Live Fixes</button>
         </div>
         <div class="slider-grid">
           <div>
-            <div class="slider-top"><strong>Teaching Level</strong><span id="lvlLbl">5 · B1 · Intermediate</span></div>
+            <div class="slider-top"><strong data-i18n="Teaching Level">Teaching Level</strong><span id="lvlLbl">5 · B1 · Intermediate</span></div>
             <input id="lvl" type="range" min="1" max="10" value="5" style="width:100%" />
           </div>
           <div>
-            <div class="slider-top"><strong>Grammar Focus</strong><span id="grLbl">6 / 10</span></div>
+            <div class="slider-top"><strong data-i18n="Grammar Focus">Grammar Focus</strong><span id="grLbl">6 / 10</span></div>
             <input id="gr" type="range" min="1" max="10" value="6" style="width:100%" />
           </div>
           <div>
-            <div class="slider-top"><strong>Pronunciation Focus</strong><span id="prLbl">6 / 10</span></div>
+            <div class="slider-top"><strong data-i18n="Pronunciation Focus">Pronunciation Focus</strong><span id="prLbl">6 / 10</span></div>
             <input id="pr" type="range" min="1" max="10" value="6" style="width:100%" />
           </div>
         </div>
@@ -1762,38 +1779,38 @@ PWA_HTML = """<!doctype html>
 
       <div id="pronBox" class="panel hidden">
         <div class="row between" style="margin-bottom:6px;">
-          <strong>Perfect Pronunciation Loop (Repeat Until Perfect)</strong>
+          <strong data-i18n="Perfect Pronunciation Loop (Repeat Until Perfect)">Perfect Pronunciation Loop (Repeat Until Perfect)</strong>
           <span id="pronStatePill" class="pill">Attempt 0 · Target 90%</span>
         </div>
         <div id="pronSentence" style="font-size:17px;font-weight:600;color:#f8fafc;"></div>
         <div id="pronIpa" class="ipa"></div>
         <div id="pronFocus" class="muted" style="margin-top:4px;"></div>
         <div class="row" style="margin-top:10px;margin-bottom:6px;">
-          <input id="pronAttempt" placeholder="Type or paste what you said to verify..." style="flex:1;min-width:200px;" />
-          <button id="pronCheckBtn" type="button">Verify Attempt</button>
-          <button id="pronNextBtn" class="secondary" type="button">Next Sentence</button>
+          <input id="pronAttempt" data-i18n-placeholder="Type or paste what you said to verify..." placeholder="Type or paste what you said to verify..." style="flex:1;min-width:200px;" />
+          <button id="pronCheckBtn" type="button" data-i18n="Verify Attempt">Verify Attempt</button>
+          <button id="pronNextBtn" class="secondary" type="button" data-i18n="Next Sentence">Next Sentence</button>
         </div>
-        <div id="pronFeedback" class="muted">Repeat the sentence aloud (and/or verify) until it reaches 90%+.</div>
+        <div id="pronFeedback" class="muted" data-i18n="Repeat the sentence aloud (and/or verify) until it reaches 90%+.">Repeat the sentence aloud (and/or verify) until it reaches 90%+.</div>
       </div>
 
       <div id="sessionAlert" class="err-banner hidden" style="margin-bottom:12px;"></div>
 
-      <h3>Live Corrections</h3>
-      <div id="liveFixes"><p class="muted">Corrections from your current session will appear here without interrupting speech.</p></div>
+      <h3 data-i18n="Live Corrections">Live Corrections</h3>
+      <div id="liveFixes"><p class="muted" data-i18n="Corrections from your current session will appear here without interrupting speech.">Corrections from your current session will appear here without interrupting speech.</p></div>
 
-      <h3>Transcript / Log</h3>
+      <h3 data-i18n="Transcript / Log">Transcript / Log</h3>
       <pre id="log"></pre>
     </section>
 
     <section id="tab-errors" class="hidden">
       <div class="row between panel" style="padding:10px 14px;">
         <div class="row" style="margin:0;">
-          <button id="refreshErrBtn" class="secondary" type="button">Reload</button>
-          <label class="muted"><input id="onlyUnmastered" type="checkbox" checked /> Only unmastered</label>
+          <button id="refreshErrBtn" class="secondary" type="button" data-i18n="Reload">Reload</button>
+          <label class="muted"><input id="onlyUnmastered" type="checkbox" checked /> <span data-i18n="Only unmastered">Only unmastered</span></label>
         </div>
         <div class="row" style="margin:0;">
-          <a id="exportCsvLink" href="api/errors/export.csv" style="text-decoration:none;"><button class="secondary" type="button">Export CSV</button></a>
-          <button id="clearHistoryBtn" class="stop" type="button">Delete History</button>
+          <a id="exportCsvLink" href="api/errors/export.csv" style="text-decoration:none;"><button class="secondary" type="button" data-i18n="Export CSV">Export CSV</button></a>
+          <button id="clearHistoryBtn" class="stop" type="button" data-i18n="Delete History">Delete History</button>
         </div>
       </div>
       <div id="errorHistory"></div>
@@ -1802,10 +1819,10 @@ PWA_HTML = """<!doctype html>
     <section id="tab-vocab" class="hidden">
       <div class="row between panel" style="padding:10px 14px;">
         <div>
-          <strong id="vocabBandLabel">Level Topics</strong>
-          <div class="muted">Automatically generated from your Teaching Level. Mastery updates only after a verified recall check.</div>
+          <strong id="vocabBandLabel" data-i18n="Level Topics">Level Topics</strong>
+          <div class="muted" data-i18n="Automatically generated from your Teaching Level. Mastery updates only after a verified recall check.">Automatically generated from your Teaching Level. Mastery updates only after a verified recall check.</div>
         </div>
-        <button id="regenVocabBtn" class="secondary" type="button">Generate for Level</button>
+        <button id="regenVocabBtn" class="secondary" type="button" data-i18n="Generate for Level">Generate for Level</button>
       </div>
       <div id="vocabModules"></div>
     </section>
@@ -1813,13 +1830,13 @@ PWA_HTML = """<!doctype html>
     <section id="tab-admin" class="hidden">
       <div class="row between panel" style="padding:10px 14px;">
         <div class="row" style="margin:0;">
-          <strong>Admin Dashboard</strong>
-          <span id="adminSysPill" class="pill">Loading...</span>
+          <strong data-i18n="Admin Dashboard">Admin Dashboard</strong>
+          <span id="adminSysPill" class="pill" data-i18n="Loading...">Loading...</span>
         </div>
         <div class="row" style="margin:0;">
-          <button id="refreshAdminBtn" class="secondary" type="button">Reload</button>
-          <label class="muted"><input id="adminAutoRefresh" type="checkbox" /> Auto (30s)</label>
-          <a id="exportAdminCsvLink" href="api/admin/export.csv" style="text-decoration:none;"><button class="secondary" type="button">Export Users CSV</button></a>
+          <button id="refreshAdminBtn" class="secondary" type="button" data-i18n="Reload">Reload</button>
+          <label class="muted"><input id="adminAutoRefresh" type="checkbox" /> <span data-i18n="Auto (30s)">Auto (30s)</span></label>
+          <a id="exportAdminCsvLink" href="api/admin/export.csv" style="text-decoration:none;"><button class="secondary" type="button" data-i18n="Export Users CSV">Export Users CSV</button></a>
         </div>
       </div>
       <div id="adminAlert" class="err-banner hidden" style="margin-bottom:12px;"></div>
@@ -1827,46 +1844,46 @@ PWA_HTML = """<!doctype html>
 
       <div class="two-col">
         <div class="panel">
-          <div class="row between" style="margin-bottom:8px;"><strong>Feature Usage</strong><span class="muted">All-time events</span></div>
+          <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Feature Usage">Feature Usage</strong><span class="muted" data-i18n="All-time events">All-time events</span></div>
           <div id="adminFeatures"></div>
         </div>
         <div class="panel">
-          <div class="row between" style="margin-bottom:8px;"><strong>Daily Activity (Last 14 Days)</strong><span class="muted">Tracked events</span></div>
+          <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Daily Activity (Last 14 Days)">Daily Activity (Last 14 Days)</strong><span class="muted" data-i18n="Tracked events">Tracked events</span></div>
           <div id="adminDailyChart"></div>
         </div>
       </div>
 
       <div class="two-col">
         <div class="panel">
-          <div class="row between" style="margin-bottom:8px;"><strong>Errors by Category</strong><span class="muted">Mastered vs total</span></div>
+          <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Errors by Category">Errors by Category</strong><span class="muted" data-i18n="Mastered vs total">Mastered vs total</span></div>
           <div id="adminErrorCats"></div>
         </div>
         <div class="panel">
-          <div class="row between" style="margin-bottom:8px;"><strong>Vocabulary Modules</strong><span class="muted">Checks & avg mastery</span></div>
+          <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Vocabulary Modules">Vocabulary Modules</strong><span class="muted" data-i18n="Checks & avg mastery">Checks & avg mastery</span></div>
           <div id="adminVocabMods"></div>
         </div>
       </div>
 
       <div class="panel">
-        <div class="row between" style="margin-bottom:8px;"><strong>All Users</strong><span id="adminUserCount" class="muted"></span></div>
+        <div class="row between" style="margin-bottom:8px;"><strong data-i18n="All Users">All Users</strong><span id="adminUserCount" class="muted"></span></div>
         <div class="table-wrap" id="adminUsersTable"></div>
       </div>
 
       <div class="panel">
-        <div class="row between" style="margin-bottom:8px;"><strong>Recent Voice Sessions</strong><span class="muted">Latest 25</span></div>
+        <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Recent Voice Sessions">Recent Voice Sessions</strong><span class="muted" data-i18n="Latest 25">Latest 25</span></div>
         <div class="table-wrap" id="adminSessionsTable"></div>
       </div>
 
       <div class="panel">
         <div class="row between" style="margin-bottom:8px;">
-          <strong>Recent Activity Log</strong>
-          <input id="adminEvtFilter" placeholder="Filter by user or feature..." style="padding:6px 10px;font-size:13px;min-width:200px;" />
+          <strong data-i18n="Recent Activity Log">Recent Activity Log</strong>
+          <input id="adminEvtFilter" data-i18n-placeholder="Filter by user or feature..." placeholder="Filter by user or feature..." style="padding:6px 10px;font-size:13px;min-width:200px;" />
         </div>
         <div class="table-wrap" id="adminEventsTable"></div>
       </div>
 
       <div class="panel">
-        <strong style="display:block;margin-bottom:8px;">System Info</strong>
+        <strong style="display:block;margin-bottom:8px;" data-i18n="System Info">System Info</strong>
         <div id="adminSystemInfo" class="muted"></div>
       </div>
     </section>
@@ -1878,8 +1895,42 @@ const LEVEL_MAP = {
   4:"A2+ · Lower Intermediate", 5:"B1 · Intermediate", 6:"B1+ · Upper-Intermediate",
   7:"B2 · Strong B2", 8:"B2+/C1 · Advanced", 9:"C1 · Fluent / Academic", 10:"C2 · Near-Native"
 };
+const UI_TRANSLATIONS = __UI_TRANSLATIONS_JSON__;
+const DEFAULT_LANGUAGE = "__DEFAULT_UI_LANGUAGE__";
+const LANGUAGE_STORAGE_KEY = "english-tutor-ui-language";
+let currentLanguage = ["en", "fr", "de", "es"].includes(localStorage.getItem(LANGUAGE_STORAGE_KEY))
+  ? localStorage.getItem(LANGUAGE_STORAGE_KEY)
+  : DEFAULT_LANGUAGE;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function tr(key, values={}) {
+  let value = UI_TRANSLATIONS[currentLanguage]?.[key] ?? key;
+  for (const [name, replacement] of Object.entries(values)) value = value.replaceAll(`{${name}}`, String(replacement));
+  return value;
+}
+
+function applyLanguage() {
+  document.documentElement.lang = currentLanguage;
+  document.title = tr("English Tutor");
+  $("languageSelect").value = currentLanguage;
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = tr(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = tr(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll("[data-i18n-aria-label]").forEach((el) => { el.setAttribute("aria-label", tr(el.dataset.i18nAriaLabel)); });
+  syncSliders();
+  if (!$("appBox").classList.contains("hidden")) {
+    loadErrors();
+    loadVocab();
+    if ($("tab-admin") && !$("tab-admin").classList.contains("hidden")) loadAdmin();
+  }
+}
+
+$("languageSelect").onchange = () => {
+  currentLanguage = $("languageSelect").value;
+  localStorage.setItem(LANGUAGE_STORAGE_KEY, currentLanguage);
+  applyLanguage();
+};
+applyLanguage();
 
 const BASE_PATH = (() => {
   let p = location.pathname;
@@ -1910,12 +1961,12 @@ function showAuthError(msg){ const el=$("authMsg"); el.textContent=msg; el.class
 function formatApiError(raw){
   try {
     const parsed = JSON.parse(raw);
-    if (typeof parsed.detail === "string") return parsed.detail;
+    if (typeof parsed.detail === "string") return tr(parsed.detail);
     if (Array.isArray(parsed.detail)) {
-      return parsed.detail.map((d) => `${Array.isArray(d.loc)?d.loc[d.loc.length-1]:"field"}: ${d.msg}`).join(" · ");
+      return parsed.detail.map((d) => `${Array.isArray(d.loc)?d.loc[d.loc.length-1]:"field"}: ${tr(d.msg)}`).join(" · ");
     }
   } catch {}
-  return raw || "Request failed";
+  return raw || tr("Request failed");
 }
 
 async function api(path, opts={}){
@@ -1947,8 +1998,8 @@ async function checkMe(){
 async function submitAuth(mode){
   const username = $("authUser").value.trim();
   const password = $("authPass").value;
-  if (username.length < 2) return showAuthError("Username must be at least 2 characters.");
-  if (password.length < 4) return showAuthError("Password must be at least 4 characters.");
+  if (username.length < 2) return showAuthError(tr("Username must be at least 2 characters."));
+  if (password.length < 4) return showAuthError(tr("Password must be at least 4 characters."));
   $("authMsg").classList.add("hidden");
   try {
     const data = await api(`/api/auth/${mode}`, { method:"POST", body:JSON.stringify({ username, password }) });
@@ -1973,7 +2024,7 @@ document.querySelectorAll(".tabs button").forEach((b) => {
 
 function syncSliders(){
   const l = +$("lvl").value;
-  $("lvlLbl").textContent = `${l} · ${LEVEL_MAP[l] || ""}`;
+  $("lvlLbl").textContent = `${l} · ${tr(LEVEL_MAP[l] || "")}`;
   $("grLbl").textContent = `${$("gr").value} / 10`;
   $("prLbl").textContent = `${$("pr").value} / 10`;
 }
@@ -1982,7 +2033,7 @@ syncSliders();
 
 $("clearLiveBtn").onclick = () => {
   hasLiveFix = false;
-  $("liveFixes").innerHTML = '<p class="muted">Cleared live fixes for this session.</p>';
+  $("liveFixes").innerHTML = `<p class="muted">${esc(tr("Cleared live fixes for this session."))}</p>`;
 };
 
 function addLiveFix(d){
@@ -2017,15 +2068,15 @@ async function loadPronunciationDrill(resetAttempts=true){
   $("pronSentence").textContent = drill.sentence;
   $("pronIpa").textContent = `IPA: ${drill.ipa}`;
   $("pronFocus").textContent = `Focus: ${drill.focus}`;
-  $("pronStatePill").textContent = `Attempt ${pronAttempts} · Target 90%`;
-  $("pronFeedback").textContent = "Repeat the sentence aloud (and/or verify) until it reaches 90%+, then move on.";
+  $("pronStatePill").textContent = tr("Attempt {count} · Target 90%", {count:pronAttempts});
+  $("pronFeedback").textContent = tr("Repeat the sentence aloud (and/or verify) until it reaches 90%+, then move on.");
   return drill;
 }
 
 async function startSession(cmd=null){
   showSessionAlert("");
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showSessionAlert("Microphone access requires HTTPS (or localhost). Open this app via Home Assistant Ingress over HTTPS or through your HTTPS reverse proxy.");
+    showSessionAlert(tr("Microphone access requires HTTPS (or localhost). Open this app via Home Assistant Ingress over HTTPS or through your HTTPS reverse proxy."));
     return;
   }
   pendingCmd = cmd;
@@ -2036,12 +2087,12 @@ async function startSession(cmd=null){
   nextTime = playCtx.currentTime;
 
   ws.onopen = () => {
-    setStatus("Connected · Listening", true);
+    setStatus(tr("Connected · Listening"), true);
     setButtonsBusy(false);
     if (pendingCmd) { const c = pendingCmd; pendingCmd = null; setTimeout(() => sendCmd(c), 250); }
   };
   ws.onclose = (ev) => {
-    if (ev.code !== 1000 && !running) showSessionAlert(`Connection closed (${ev.code}). Check your Gemini API quota/billing.`);
+    if (ev.code !== 1000 && !running) showSessionAlert(tr("Connection closed ({code}). Check your Gemini API quota/billing.", {code:ev.code}));
     stopSession();
   };
   ws.onmessage = (e) => {
@@ -2077,17 +2128,17 @@ async function startSession(cmd=null){
     };
     srcNode.connect(proc); proc.connect(inCtx.destination);
     running = true;
-    $("toggleBtn").textContent = "Stop Session";
+    $("toggleBtn").textContent = tr("Stop Session");
     $("toggleBtn").classList.add("stop");
   } catch (e) {
-    showSessionAlert("Microphone access failed: " + e.message);
+    showSessionAlert(tr("Microphone access failed: {message}", {message:e.message}));
     stopSession();
   }
 }
 
 function stopSession(){
   running = false; pendingCmd = null; setButtonsBusy(false);
-  $("toggleBtn").textContent = "Start Session"; $("toggleBtn").classList.remove("stop"); setStatus("Stopped", false);
+  $("toggleBtn").textContent = tr("Start Session"); $("toggleBtn").classList.remove("stop"); setStatus(tr("Stopped"), false);
   try{proc?.disconnect();}catch{} try{srcNode?.disconnect();}catch{} try{stream?.getTracks().forEach(t=>t.stop());}catch{}
   try{inCtx?.close();}catch{} try{playCtx?.close();}catch{} try{ws?.close(1000);}catch{}
 }
@@ -2111,8 +2162,8 @@ $("pronCheckBtn").onclick = async () => {
     method: "POST",
     body: JSON.stringify({ target_sentence: currentPronDrill.sentence, attempt, pass_threshold: 90 }),
   });
-  $("pronStatePill").textContent = `Attempt ${pronAttempts} · Score ${res.score}%`;
-  $("pronFeedback").textContent = `${res.passed ? "PERFECT — " : "REPEAT — "}${res.feedback}`;
+  $("pronStatePill").textContent = tr("Attempt {count} · Score {score}%", {count:pronAttempts, score:res.score});
+  $("pronFeedback").textContent = `${res.passed ? tr("PERFECT — ") : tr("REPEAT — ")}${res.feedback}`;
   if (res.passed) {
     pronIndex += 1;
     loadErrors();
@@ -2134,31 +2185,31 @@ $("errDrillBtn").onclick = () => {
 async function loadErrors(){
   const only = $("onlyUnmastered").checked ? "1" : "0";
   const data = await api(`/api/errors?only_unmastered=${only}`);
-  $("duePill").textContent = `${data.unmastered_count} due errors`;
+  $("duePill").textContent = tr("{count} due errors", {count:data.unmastered_count});
   $("errorHistory").innerHTML = data.items.map((it) => `
     <div class="card">
       <div class="row between" style="margin-bottom:6px;">
         <span class="pill">${esc(it.category)} · streak ${it.streak}</span>
-        <span class="muted">${it.mastered ? "Mastered" : "Needs review"}</span>
+        <span class="muted">${tr(it.mastered ? "Mastered" : "Needs review")}</span>
       </div>
       <div class="orig">${esc(it.original)}</div>
       <div class="fix">${esc(it.correction)}</div>
       ${it.ipa_hint ? `<div class="ipa">IPA: ${esc(it.ipa_hint)}</div>` : ""}
       <div class="exp">${esc(it.explanation)}</div>
       <div class="row" style="margin-top:10px;margin-bottom:0;">
-        <button class="secondary" onclick="reviewErr(${it.id},'again')">Again</button>
-        <button onclick="reviewErr(${it.id},'good')">Good</button>
-        <button class="good" onclick="reviewErr(${it.id},'mastered')">Mastered</button>
+        <button class="secondary" onclick="reviewErr(${it.id},'again')">${tr("Again")}</button>
+        <button onclick="reviewErr(${it.id},'good')">${tr("Good")}</button>
+        <button class="good" onclick="reviewErr(${it.id},'mastered')">${tr("Mastered")}</button>
       </div>
     </div>
-  `).join("") || '<div class="panel muted">No error records match this filter.</div>';
+  `).join("") || `<div class="panel muted">${esc(tr("No error records match this filter."))}</div>`;
 }
 
 window.reviewErr = async (id, outcome) => { await api(`/api/errors/${id}/review`, {method:"POST", body:JSON.stringify({outcome})}); loadErrors(); };
 $("refreshErrBtn").onclick = loadErrors;
 $("onlyUnmastered").onchange = loadErrors;
 $("clearHistoryBtn").onclick = async () => {
-  if (!confirm("Delete all saved error history for your account?")) return;
+  if (!confirm(tr("Delete all saved error history for your account?"))) return;
   await api("/api/errors", { method:"DELETE" });
   loadErrors();
 };
@@ -2166,15 +2217,15 @@ $("clearHistoryBtn").onclick = async () => {
 async function loadVocab(){
   const lvl = +$("lvl").value;
   const data = await api(`/api/vocab/modules?level=${lvl}`);
-  $("vocabBandLabel").textContent = `Topics for ${data.band_label}`;
+  $("vocabBandLabel").textContent = tr("Topics for {band}", {band:data.band_label});
   $("vocabModules").innerHTML = data.modules.map((m) => `
     <div class="panel">
       <div class="row between">
         <div>
-          <strong>${esc(m.title)}</strong> <span class="pill">${esc(m.rating)} · ${m.mastery_pct}% (${m.checked_words}/${m.total_words} checked)</span>
+          <strong>${esc(m.title)}</strong> <span class="pill">${esc(m.rating)} · ${m.mastery_pct}% (${m.checked_words}/${m.total_words} ${tr("checked")})</span>
           <div class="muted" style="margin-top:4px;">${esc(m.description)}</div>
         </div>
-        <button class="secondary" onclick="drillVocab('${esc(m.key)}')">Practice in Tutor</button>
+        <button class="secondary" onclick="drillVocab('${esc(m.key)}')">${tr("Practice in Tutor")}</button>
       </div>
       <div class="bar-bg"><div class="bar-fill" style="width:${m.mastery_pct}%"></div></div>
       <div class="word-grid">
@@ -2182,12 +2233,12 @@ async function loadVocab(){
           <div class="card" style="margin:0;">
             <div><strong>${esc(w.term)}</strong> <span class="ipa">${esc(w.ipa)}</span></div>
             <div class="exp">${esc(w.definition)}</div>
-            <div class="muted" style="margin-top:6px;">Verified mastery: ${w.mastery_score}% (${w.verified_checks} checks)</div>
+            <div class="muted" style="margin-top:6px;">${tr("Verified mastery")}: ${w.mastery_score}% (${w.verified_checks} ${tr("checks")})</div>
             <div class="row" style="margin-top:8px;margin-bottom:4px;">
-              <input id="chk_${w.id}" placeholder="Write a sentence using '${esc(w.term)}'..." style="flex:1;min-width:160px;" />
-              <button onclick="checkVocab('${m.key}','${w.id}')">Check</button>
+              <input id="chk_${w.id}" placeholder="${esc(tr("Write a sentence using '{word}'...", {word:w.term}))}" style="flex:1;min-width:160px;" />
+              <button onclick="checkVocab('${m.key}','${w.id}')">${tr("Check")}</button>
             </div>
-            <div id="fb_${w.id}" class="muted">${w.last_feedback ? esc(w.last_feedback) : "No check yet."}</div>
+            <div id="fb_${w.id}" class="muted">${w.last_feedback ? esc(w.last_feedback) : esc(tr("No check yet."))}</div>
           </div>
         `).join("")}
       </div>
@@ -2207,7 +2258,7 @@ window.checkVocab = async (module_key, word_id) => {
   });
   await loadVocab();
   const fb = $(`fb_${word_id}`);
-  if (fb) fb.textContent = `${res.passed ? "Passed" : "Retry"} (${res.check_score}/100): ${res.feedback}`;
+  if (fb) fb.textContent = `${tr(res.passed ? "Passed" : "Retry")} (${res.check_score}/100): ${res.feedback}`;
 };
 
 window.drillVocab = (module_key) => {
@@ -2219,14 +2270,14 @@ window.drillVocab = (module_key) => {
 function fmtTime(iso){
   if (!iso) return "—";
   const d = new Date(iso);
-  return isNaN(d) ? esc(iso) : d.toLocaleString();
+  return isNaN(d) ? esc(iso) : d.toLocaleString(currentLanguage);
 }
 function fmtDur(sec){
   if (sec == null || isNaN(sec)) return "—";
   const s = Math.max(0, Math.round(sec));
-  if (s < 60) return `${s}s`;
+  if (s < 60) return tr("{seconds}s", {seconds:s});
   const m = Math.floor(s / 60), r = s % 60;
-  return `${m}m ${r}s`;
+  return tr("{minutes}m {seconds}s", {minutes:m, seconds:r});
 }
 function fmtBytes(b){
   if (!b) return "0 B";
@@ -2241,10 +2292,10 @@ function renderAdminEventsTable(){
     ? adminLastEvents.filter((e) => `${e.username} ${e.feature} ${e.detail}`.toLowerCase().includes(q))
     : adminLastEvents;
   $("adminEventsTable").innerHTML = rows.length
-    ? `<table><thead><tr><th>Time</th><th>User</th><th>Feature</th><th>Detail</th><th>Duration</th></tr></thead><tbody>`
+    ? `<table><thead><tr><th>${tr("Time")}</th><th>${tr("User")}</th><th>${tr("Feature")}</th><th>${tr("Detail")}</th><th>${tr("Duration")}</th></tr></thead><tbody>`
       + rows.map((e) => `<tr><td>${fmtTime(e.created_at)}</td><td>${esc(e.username)}</td><td><span class="pill">${esc(e.feature)}</span></td><td class="muted">${esc(e.detail || "—")}</td><td>${e.duration_sec != null ? fmtDur(e.duration_sec) : "—"}</td></tr>`).join("")
       + `</tbody></table>`
-    : '<p class="muted" style="margin:0;">No tracked activity events yet.</p>';
+    : `<p class="muted" style="margin:0;">${esc(tr("No tracked activity events yet."))}</p>`;
 }
 
 async function loadAdmin(){
@@ -2255,63 +2306,63 @@ async function loadAdmin(){
     const s = d.summary;
     const sys = d.system;
 
-    $("adminSysPill").textContent = `v${sys.app_version} · ${fmtBytes(sys.db_size_bytes)} · ${sys.gemini_configured ? "Gemini Ready" : "No Gemini Key"}`;
+    $("adminSysPill").textContent = `v${sys.app_version} · ${fmtBytes(sys.db_size_bytes)} · ${tr(sys.gemini_configured ? "Gemini Ready" : "No Gemini Key")}`;
     $("adminSysPill").classList.toggle("live", sys.gemini_configured);
     $("adminSysPill").classList.toggle("badge-warn", !sys.gemini_configured);
 
     $("adminKpis").innerHTML = [
-      ["Users", s.total_users, `${s.active_users_24h} active 24h · ${s.active_users_7d} 7d`],
-      ["Active Logins", s.active_sessions, "Valid session tokens"],
-      ["Voice Sessions", s.total_voice_sessions, `${s.total_voice_minutes} min total · avg ${fmtDur(s.avg_voice_session_sec)}`],
-      ["Error Logs", s.total_errors, `${s.mastered_errors} mastered · ${s.unmastered_errors} due · ${s.total_error_reviews} reviews`],
-      ["Vocab Checks", s.total_vocab_checks, `Avg mastery ${s.avg_vocab_mastery}%`],
-      ["Pronunciation", s.total_pronunciation_checks, `Pass rate ${s.pronunciation_pass_rate}%`],
-      ["Tracked Events", s.total_usage_events, `${s.events_24h} last 24h · ${s.events_7d} last 7d`],
+      [tr("Users"), s.total_users, tr("{today} active 24h · {week} 7d", {today:s.active_users_24h, week:s.active_users_7d})],
+      [tr("Active Logins"), s.active_sessions, tr("Valid session tokens")],
+      [tr("Voice Sessions"), s.total_voice_sessions, tr("{minutes} min total · avg {duration}", {minutes:s.total_voice_minutes, duration:fmtDur(s.avg_voice_session_sec)})],
+      [tr("Error Logs"), s.total_errors, tr("{mastered} mastered · {due} due · {reviews} reviews", {mastered:s.mastered_errors, due:s.unmastered_errors, reviews:s.total_error_reviews})],
+      [tr("Vocab Checks"), s.total_vocab_checks, tr("Avg mastery {percent}%", {percent:s.avg_vocab_mastery})],
+      [tr("Pronunciation"), s.total_pronunciation_checks, tr("Pass rate {percent}%", {percent:s.pronunciation_pass_rate})],
+      [tr("Tracked Events"), s.total_usage_events, tr("{today} last 24h · {week} last 7d", {today:s.events_24h, week:s.events_7d})],
     ].map(([lbl, val, sub]) => `<div class="kpi"><div class="kpi-lbl">${esc(lbl)}</div><div class="kpi-val">${esc(val)}</div><div class="kpi-sub">${esc(sub)}</div></div>`).join("");
 
     const maxFeat = Math.max(1, ...d.features.map((f) => f.count));
     $("adminFeatures").innerHTML = d.features.length
       ? d.features.map((f) => `
           <div class="hbar-row">
-            <div class="hbar-top"><span>${esc(f.label)}</span><span class="muted">${f.count} · ${f.unique_users} user${f.unique_users === 1 ? "" : "s"}</span></div>
+            <div class="hbar-top"><span>${esc(tr(f.label))}</span><span class="muted">${f.count} · ${f.unique_users} ${tr(f.unique_users === 1 ? "user" : "users")}</span></div>
             <div class="hbar-bg"><div class="hbar-fill" style="width:${Math.round((f.count / maxFeat) * 100)}%"></div></div>
           </div>`).join("")
-      : '<p class="muted" style="margin:0;">No feature events recorded yet. Usage populates automatically as users interact.</p>';
+      : `<p class="muted" style="margin:0;">${esc(tr("No feature events recorded yet. Usage populates automatically as users interact."))}</p>`;
 
     const maxDay = Math.max(1, ...d.daily_activity.map((x) => x.events));
     $("adminDailyChart").innerHTML = `<div class="spark">`
       + d.daily_activity.map((x) => {
           const pct = Math.max(x.events > 0 ? 6 : 2, Math.round((x.events / maxDay) * 100));
-          const title = `${x.date}: ${x.events} events, ${x.voice_sessions} voice sessions, ${x.errors_logged} errors, ${x.active_users} active users`;
+          const title = tr("{date}: {events} events, {sessions} voice sessions, {errors} errors, {users} active users", {date:x.date, events:x.events, sessions:x.voice_sessions, errors:x.errors_logged, users:x.active_users});
           return `<div class="spark-col" title="${esc(title)}"><div class="spark-bar" style="height:${pct}%;opacity:${x.events > 0 ? 1 : 0.25}"></div><div class="spark-lbl">${esc(x.date.slice(8))}</div></div>`;
         }).join("")
-      + `</div><div class="muted" style="margin-top:6px;">Hover bars for events, voice sessions, errors, and active users per day (UTC).</div>`;
+      + `</div><div class="muted" style="margin-top:6px;">${esc(tr("Hover bars for events, voice sessions, errors, and active users per day (UTC)."))}</div>`;
 
     const maxCat = Math.max(1, ...d.error_categories.map((c) => c.total));
     $("adminErrorCats").innerHTML = d.error_categories.length
       ? d.error_categories.map((c) => {
           const pct = Math.round((c.mastered / Math.max(1, c.total)) * 100);
           return `<div class="hbar-row">
-            <div class="hbar-top"><span>${esc(c.category)}</span><span class="muted">${c.mastered}/${c.total} mastered (${pct}%)</span></div>
+            <div class="hbar-top"><span>${esc(tr(c.category))}</span><span class="muted">${c.mastered}/${c.total} ${tr("mastered")} (${pct}%)</span></div>
             <div class="hbar-bg"><div class="hbar-fill amber" style="width:${Math.round((c.total / maxCat) * 100)}%"></div></div>
           </div>`;
         }).join("")
-      : '<p class="muted" style="margin:0;">No logged errors yet.</p>';
+      : `<p class="muted" style="margin:0;">${esc(tr("No logged errors yet."))}</p>`;
 
     $("adminVocabMods").innerHTML = d.vocab_modules.length
       ? d.vocab_modules.map((m) => `
           <div class="hbar-row">
-            <div class="hbar-top"><span>${esc(m.module_key)}</span><span class="muted">${m.total_checks} checks · ${m.learners} learner${m.learners === 1 ? "" : "s"} · ${m.avg_mastery}%</span></div>
+            <div class="hbar-top"><span>${esc(tr(m.module_key))}</span><span class="muted">${m.total_checks} ${tr("checks")} · ${m.learners} ${tr(m.learners === 1 ? "learner" : "learners")} · ${m.avg_mastery}%</span></div>
             <div class="hbar-bg"><div class="hbar-fill green" style="width:${Math.round(m.avg_mastery)}%"></div></div>
           </div>`).join("")
-      : '<p class="muted" style="margin:0;">No vocabulary checks recorded yet.</p>';
+      : `<p class="muted" style="margin:0;">${esc(tr("No vocabulary checks recorded yet."))}</p>`;
 
-    $("adminUserCount").textContent = `${d.users.length} total`;
+    $("adminUserCount").textContent = tr("{count} total", {count:d.users.length});
     $("adminUsersTable").innerHTML = d.users.length
-      ? `<table><thead><tr><th>User</th><th>Role</th><th>Sessions</th><th>Voice</th><th>Drills</th><th>Errors (M/T)</th><th>Reviews</th><th>Vocab Checks</th><th>Vocab Avg</th><th>Pron Pass</th><th>Events</th><th>Last Seen</th></tr></thead><tbody>`
+      ? `<table><thead><tr><th>${tr("User")}</th><th>${tr("Role")}</th><th>${tr("Sessions")}</th><th>${tr("Voice")}</th><th>${tr("Drills")}</th><th>${tr("Errors (M/T)")}</th><th>${tr("Reviews")}</th><th>${tr("Vocab Checks")}</th><th>${tr("Vocab Avg")}</th><th>${tr("Pron Pass")}</th><th>${tr("Events")}</th><th>${tr("Last Seen")}</th></tr></thead><tbody>`
         + d.users.map((u) => `<tr>
             <td><strong>${esc(u.username)}</strong></td>
-            <td><span class="pill ${u.is_admin ? "badge-admin" : ""}">${u.is_admin ? "Admin" : "User"}</span></td>
+            <td><span class="pill ${u.is_admin ? "badge-admin" : ""}">${tr(u.is_admin ? "Admin" : "User")}</span></td>
             <td>${u.active_sessions}</td>
             <td>${u.voice_sessions} (${u.voice_minutes}m)</td>
             <td>${u.drills_total}</td>
@@ -2324,10 +2375,10 @@ async function loadAdmin(){
             <td class="muted">${fmtTime(u.last_seen_at || u.created_at)}</td>
           </tr>`).join("")
         + `</tbody></table>`
-      : '<p class="muted" style="margin:0;">No users yet.</p>';
+      : `<p class="muted" style="margin:0;">${esc(tr("No users yet."))}</p>`;
 
     $("adminSessionsTable").innerHTML = d.recent_sessions.length
-      ? `<table><thead><tr><th>Started</th><th>User</th><th>Level</th><th>Duration</th><th>Drills</th><th>Errors</th><th>Audio In/Out</th><th>Status</th></tr></thead><tbody>`
+      ? `<table><thead><tr><th>${tr("Started")}</th><th>${tr("User")}</th><th>${tr("Level")}</th><th>${tr("Duration")}</th><th>${tr("Drills")}</th><th>${tr("Errors")}</th><th>${tr("Audio In/Out")}</th><th>${tr("Status")}</th></tr></thead><tbody>`
         + d.recent_sessions.map((ts) => `<tr>
             <td>${fmtTime(ts.started_at)}</td>
             <td>${esc(ts.username)}</td>
@@ -2336,23 +2387,23 @@ async function loadAdmin(){
             <td>${ts.drills_triggered}</td>
             <td>${ts.errors_logged}</td>
             <td>${ts.audio_chunks_in} / ${ts.audio_chunks_out}</td>
-            <td><span class="pill ${ts.ended_at ? "" : "live"}">${ts.ended_at ? "Ended" : "Live"}</span></td>
+            <td><span class="pill ${ts.ended_at ? "" : "live"}">${tr(ts.ended_at ? "Ended" : "Live")}</span></td>
           </tr>`).join("")
         + `</tbody></table>`
-      : '<p class="muted" style="margin:0;">No voice sessions recorded yet.</p>';
+      : `<p class="muted" style="margin:0;">${esc(tr("No voice sessions recorded yet."))}</p>`;
 
     adminLastEvents = d.recent_events || [];
     renderAdminEventsTable();
 
     $("adminSystemInfo").innerHTML = [
-      `Database: <code>${esc(sys.db_path)}</code> (${fmtBytes(sys.db_size_bytes)})`,
-      `Models: live=<code>${esc(sys.gemini_live_model)}</code>, check=<code>${esc(sys.gemini_check_model)}</code>`,
-      `Ingress auto-login: <strong>${sys.trust_ingress_user ? "enabled" : "disabled"}</strong>`,
-      `Admin access mode: <strong>${sys.admin_mode === "configured" ? "configured (admin_users)" : "first registered user"}</strong>`,
-      `Server UTC: ${fmtTime(sys.server_time_utc)}`,
+      `${tr("Database")}: <code>${esc(sys.db_path)}</code> (${fmtBytes(sys.db_size_bytes)})`,
+      `${tr("Models")}: live=<code>${esc(sys.gemini_live_model)}</code>, check=<code>${esc(sys.gemini_check_model)}</code>`,
+      `${tr("Ingress auto-login")}: <strong>${tr(sys.trust_ingress_user ? "enabled" : "disabled")}</strong>`,
+      `${tr("Admin access mode")}: <strong>${tr(sys.admin_mode === "configured" ? "configured (admin_users)" : "first registered user")}</strong>`,
+      `${tr("Server UTC")}: ${fmtTime(sys.server_time_utc)}`,
     ].join(" · ");
   } catch (e) {
-    alertEl.textContent = "Failed to load admin statistics: " + e.message;
+    alertEl.textContent = tr("Failed to load admin statistics: {message}", {message:e.message});
     alertEl.classList.remove("hidden");
   }
 }
@@ -2393,7 +2444,9 @@ async def get_sw() -> Response:
 @app.get("/test", response_class=HTMLResponse)
 @app.get("/admin", response_class=HTMLResponse)
 async def get_test_page() -> HTMLResponse:
-    return HTMLResponse(PWA_HTML)
+    page = PWA_HTML.replace("__DEFAULT_UI_LANGUAGE__", DEFAULT_UI_LANGUAGE)
+    page = page.replace("__UI_TRANSLATIONS_JSON__", json.dumps(UI_TRANSLATIONS, ensure_ascii=False))
+    return HTMLResponse(page)
 
 
 @app.websocket("/ws/tutor")
