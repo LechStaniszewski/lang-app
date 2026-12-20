@@ -1,5 +1,5 @@
 name: English Tutor
-version: "1.0.0"
+version: "1.0.1"
 slug: english_tutor
 description: AI voice English tutor powered by Gemini Live API with error tracking, drills, and vocabulary mastery.
 url: https://github.com/LechStaniszewski/lang-app
@@ -10,14 +10,14 @@ init: false
 startup: application
 boot: auto
 ingress: true
-ingress_port: 8099
+ingress_port: 8199
 ingress_entry: /
 panel_icon: mdi:microphone
 panel_title: English Tutor
 ports:
-  8099/tcp: 8099
+  8199/tcp: 8199
 ports_description:
-  8099/tcp: Web UI for direct LAN or reverse proxy access (clear to use Ingress only)
+  8199/tcp: Web UI for direct LAN or reverse proxy access (clear to use Ingress only)
 options:
   gemini_live_model: "models/gemini-live-1"
   gemini_check_model: "gemini-2.5-flash"

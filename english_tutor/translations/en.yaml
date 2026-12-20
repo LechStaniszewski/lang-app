@@ -18,4 +18,4 @@ configuration:
     name: Log Level
     description: Uvicorn HTTP and WebSocket logging verbosity.
 network:
-  8099/tcp: Web UI for direct LAN or reverse proxy access (clear to use Ingress only).
+  8199/tcp: Web UI for direct LAN or reverse proxy access (clear to use Ingress only).

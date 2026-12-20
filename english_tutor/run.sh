@@ -17,12 +17,12 @@ LOG_LEVEL="$(bashio::config 'log_level')"
 
 mkdir -p /data
 
-bashio::log.info "Starting English Tutor on port 8099 (db: ${TUTOR_DB_PATH}, trust_ingress_user: ${TRUST_INGRESS_USER})"
+bashio::log.info "Starting English Tutor on port 8199 (db: ${TUTOR_DB_PATH}, trust_ingress_user: ${TRUST_INGRESS_USER})"
 
 # Keep --no-proxy-headers so request.client.host stays the true peer IP
 # (preventing X-Forwarded-For spoofing of Home Assistant Supervisor 172.30.32.2).
 exec python3 -m uvicorn main:app \
     --host 0.0.0.0 \
-    --port 8099 \
+    --port 8199 \
     --no-proxy-headers \
     --log-level "${LOG_LEVEL}"

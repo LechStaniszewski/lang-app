@@ -3,7 +3,7 @@
 This repository packages the **English Tutor** FastAPI + Gemini Live API voice tutoring PWA as a **Home Assistant App** (formerly Add-on) with support for:
 
 - **Home Assistant Ingress** (sidebar panel, works on LAN and remotely through HA's remote access / reverse proxy)
-- **Direct LAN access** on port `8099` (`http://<home-assistant-ip>:8099`)
+- **Direct LAN access** on port `8199` (`http://<home-assistant-ip>:8199`)
 - **External reverse proxy access** (Nginx / Nginx Proxy Manager, Caddy, Traefik, Cloudflare Tunnel — at root `/` or under a subpath like `/tutor/`)
 - **Persistent storage** in `/data/tutor.db` (included in Home Assistant backups)
 
@@ -12,7 +12,7 @@ This repository packages the **English Tutor** FastAPI + Gemini Live API voice t
 ```text
 repository.yaml                # Home Assistant App repository metadata
 english_tutor/
-  config.yaml                  # HA App manifest (Ingress, port 8099, options/schema)
+  config.yaml                  # HA App manifest (Ingress, port 8199, options/schema)
   Dockerfile                   # Multi-arch build (amd64, aarch64) on HA base-python
   requirements.txt             # Python dependencies
   run.sh                       # Startup script reading HA options via bashio

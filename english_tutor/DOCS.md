@@ -14,8 +14,8 @@ AI voice English tutor powered by the Gemini Live API, with real-time error trac
 
 ### Network
 
-- **Ingress** is enabled on internal port `8099`.
-- **Direct port** `8099/tcp` is mapped by default so you can reach the app directly on your LAN (`http://<home-assistant-ip>:8099`) or point a reverse proxy to it. Clear the port in the **Network** section if you only want Ingress access.
+- **Ingress** is enabled on internal port `8199`.
+- **Direct port** `8199/tcp` is mapped by default so you can reach the app directly on your LAN (`http://<home-assistant-ip>:8199`) or point a reverse proxy to it. Clear the port in the **Network** section if you only want Ingress access.
 
 ## Persistence
 
@@ -23,7 +23,7 @@ User accounts, sessions, error logs, and vocabulary mastery are stored in `/data
 
 ## Accessing Locally & Remotely
 
-> **Microphone requirement:** Modern browsers only allow microphone access (`getUserMedia`) on **HTTPS** origins or `localhost`. Plain `http://<lan-ip>:8099` works for login, vocabulary checks, error review, and CSV export, while live voice sessions require HTTPS (via Home Assistant Ingress over HTTPS or a TLS reverse proxy).
+> **Microphone requirement:** Modern browsers only allow microphone access (`getUserMedia`) on **HTTPS** origins or `localhost`. Plain `http://<lan-ip>:8199` works for login, vocabulary checks, error review, and CSV export, while live voice sessions require HTTPS (via Home Assistant Ingress over HTTPS or a TLS reverse proxy).
 
 ### Option A: Through Home Assistant Ingress (Recommended)
 
@@ -31,17 +31,17 @@ Open **English Tutor** from the Home Assistant sidebar (or **Open Web UI**). Thi
 
 ### Option B: Direct Reverse Proxy (External Standalone URL)
 
-Forward your HTTPS domain to `http://<home-assistant-ip>:8099` with **WebSocket support** enabled.
+Forward your HTTPS domain to `http://<home-assistant-ip>:8199` with **WebSocket support** enabled.
 
 #### Nginx / Nginx Proxy Manager
 
-- Forward Scheme: `http`, Hostname/IP: `<home-assistant-ip>`, Port: `8099`
+- Forward Scheme: `http`, Hostname/IP: `<home-assistant-ip>`, Port: `8199`
 - Enable **Websockets Support** and **Block Common Exploits** / **Force SSL**
 - For a custom Nginx server block:
 
 ```nginx
 location / {
-    proxy_pass http://<home-assistant-ip>:8099;
+    proxy_pass http://<home-assistant-ip>:8199;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
@@ -60,7 +60,7 @@ location = /tutor {
 }
 
 location /tutor/ {
-    proxy_pass http://<home-assistant-ip>:8099/;
+    proxy_pass http://<home-assistant-ip>:8199/;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
@@ -75,7 +75,7 @@ location /tutor/ {
 
 ```caddy
 tutor.example.com {
-    reverse_proxy <home-assistant-ip>:8099
+    reverse_proxy <home-assistant-ip>:8199
 }
 ```
 
@@ -83,7 +83,7 @@ tutor.example.com {
 
 #### Cloudflare Tunnel
 
-Add a Public Hostname pointing to `http://<home-assistant-ip>:8099`. Cloudflare Tunnel supports WebSockets automatically.
+Add a Public Hostname pointing to `http://<home-assistant-ip>:8199`. Cloudflare Tunnel supports WebSockets automatically.
 
 ## Security Notes
 
