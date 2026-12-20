@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.6").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.7").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -225,113 +225,6 @@ PRONUNCIATION_DRILL_BANK = {
         },
     ],
 }
-
-VOCAB_BANKS_BY_BAND = {
-    "foundation": {
-        "band_label": "Levels 1–3 (A1–A2)",
-        "modules": {
-            "daily_routines": {
-                "title": "Daily Routines & Time",
-                "description": "Everyday schedules, habits, and simple time expressions.",
-                "words": [
-                    {"id": "dr_1", "term": "schedule", "ipa": "/ˈʃed.juːl/", "definition": "A plan of events or tasks and when they happen.", "example": "My morning schedule is busy on Mondays."},
-                    {"id": "dr_2", "term": "rarely", "ipa": "/ˈreə.li/", "definition": "Not often; only a few times.", "example": "I rarely drink coffee after 6 p.m."},
-                    {"id": "dr_3", "term": "errand", "ipa": "/ˈer.ənd/", "definition": "A short trip to do a specific task.", "example": "I need to run a quick errand downtown."},
-                    {"id": "dr_4", "term": "delay", "ipa": "/dɪˈleɪ/", "definition": "A period of waiting when something is late.", "example": "There was a ten-minute delay on the bus."},
-                ],
-            },
-            "travel_basics": {
-                "title": "Travel & Directions",
-                "description": "Tickets, routes, asking for help, and basic transit.",
-                "words": [
-                    {"id": "tb_1", "term": "platform", "ipa": "/ˈplæt.fɔːm/", "definition": "The raised area at a station where trains stop.", "example": "The train leaves from platform three."},
-                    {"id": "tb_2", "term": "receipt", "ipa": "/rɪˈsiːt/", "definition": "A paper or digital proof that you paid.", "example": "Can I get a receipt for the taxi?"},
-                    {"id": "tb_3", "term": "shortcut", "ipa": "/ˈʃɔːt.kʌt/", "definition": "A faster route than the usual way.", "example": "We took a shortcut through the park."},
-                    {"id": "tb_4", "term": "fare", "ipa": "/feər/", "definition": "The money you pay to ride a bus, train, or taxi.", "example": "The ticket fare went up this year."},
-                ],
-            },
-        },
-    },
-    "intermediate": {
-        "band_label": "Levels 4–7 (B1–B2)",
-        "modules": {
-            "travel": {
-                "title": "Travel & Transit",
-                "description": "Bookings, delays, navigation, tolls, and polite requests.",
-                "words": [
-                    {"id": "tr_1", "term": "layover", "ipa": "/ˈleɪ.oʊ.vər/", "definition": "A short stay between flights at another airport.", "example": "We have a two-hour layover in Vienna."},
-                    {"id": "tr_2", "term": "itinerary", "ipa": "/aɪˈtɪn.ər.ər.i/", "definition": "A planned route or schedule for a trip.", "example": "Can you share the final itinerary for the ski trip?"},
-                    {"id": "tr_3", "term": "detour", "ipa": "/ˈdiː.tʊər/", "definition": "A longer route taken to avoid roadwork or tolls.", "example": "We took a detour to avoid the highway toll."},
-                    {"id": "tr_4", "term": "refund", "ipa": "/ˈriː.fʌnd/", "definition": "Money returned after canceling or returning something.", "example": "They issued a full refund for the delayed train."},
-                ],
-            },
-            "work_tech": {
-                "title": "Work & Tech Systems",
-                "description": "Incident triage, trade-offs, diagnostics, and status updates.",
-                "words": [
-                    {"id": "wt_1", "term": "bottleneck", "ipa": "/ˈbɒt.əl.nek/", "definition": "A point of congestion that slows down a system.", "example": "Disk I/O became the main bottleneck during peak load."},
-                    {"id": "wt_2", "term": "workaround", "ipa": "/ˈwɜːk.ə.raʊnd/", "definition": "A temporary method to bypass a bug or limitation.", "example": "We deployed a workaround until the patch arrives."},
-                    {"id": "wt_3", "term": "trade-off", "ipa": "/ˈtreɪd.ɒf/", "definition": "A compromise between two competing qualities.", "example": "Lower latency was a trade-off against higher cost."},
-                    {"id": "wt_4", "term": "fallback", "ipa": "/ˈfɔːl.bæk/", "definition": "A backup plan or secondary mechanism.", "example": "If the live stream drops, use the REST fallback."},
-                ],
-            },
-            "health_home": {
-                "title": "Home & Maintenance",
-                "description": "Repairs, heating, tools, warranties, and troubleshooting.",
-                "words": [
-                    {"id": "hh_1", "term": "draft", "ipa": "/drɑːft/", "definition": "An unwanted current of cool air in a room.", "example": "You can feel a draft near the old window frame."},
-                    {"id": "hh_2", "term": "sealant", "ipa": "/ˈsiː.lənt/", "definition": "Substance used to close gaps and prevent leaks.", "example": "Apply weatherproof sealant around the flashing."},
-                    {"id": "hh_3", "term": "intermittent", "ipa": "/ˌɪn.təˈmɪt.ənt/", "definition": "Stopping and starting at irregular intervals.", "example": "The tailgate has an intermittent stop issue."},
-                    {"id": "hh_4", "term": "warranty", "ipa": "/ˈwɒr.ən.ti/", "definition": "Written guarantee of repair or replacement.", "example": "Is the inverter still covered by warranty?"},
-                ],
-            },
-        },
-    },
-    "advanced": {
-        "band_label": "Levels 8–10 (C1–C2)",
-        "modules": {
-            "nuance_argument": {
-                "title": "Nuance & Argumentation",
-                "description": "Hedging, caveats, precision, and executive phrasing.",
-                "words": [
-                    {"id": "na_1", "term": "caveat", "ipa": "/ˈkæv.i.æt/", "definition": "A warning or condition attached to a statement.", "example": "That latency figure comes with a hardware caveat."},
-                    {"id": "na_2", "term": "corroborate", "ipa": "/kəˈrɒb.ə.reɪt/", "definition": "Confirm or support a claim with evidence.", "example": "The sensor logs corroborate your diagnosis."},
-                    {"id": "na_3", "term": "pragmatic", "ipa": "/præɡˈmæt.ɪk/", "definition": "Focused on practical results rather than theory.", "example": "A PWA is a pragmatic choice without Xcode."},
-                    {"id": "na_4", "term": "ambiguity", "ipa": "/ˌæm.bɪˈɡjuː.ə.ti/", "definition": "Uncertainty from having more than one possible meaning.", "example": "Strict schemas remove ambiguity in tool calls."},
-                ],
-            },
-            "idioms_precision": {
-                "title": "Idioms & Precision",
-                "description": "High-register collocations and concise operational idioms.",
-                "words": [
-                    {"id": "ip_1", "term": "rule of thumb", "ipa": "/ruːl əv θʌm/", "definition": "A practical, approximate guideline.", "example": "As a rule of thumb, test one variable at a time."},
-                    {"id": "ip_2", "term": "in hindsight", "ipa": "/ɪn ˈhaɪnd.saɪt/", "definition": "Understanding a past event only after it happens.", "example": "In hindsight, we should have logged raw events."},
-                    {"id": "ip_3", "term": "stopgap", "ipa": "/ˈstɒp.ɡæp/", "definition": "A temporary measure until a permanent fix is ready.", "example": "Manual restarts were only a stopgap."},
-                    {"id": "ip_4", "term": "idempotent", "ipa": "/ˌaɪ.demˈpoʊ.tənt/", "definition": "Producing the same result if repeated multiple times.", "example": "Retry handlers should be idempotent."},
-                ],
-            },
-        },
-    },
-}
-
-
-def get_band_key(level: int) -> str:
-    if level <= 3:
-        return "foundation"
-    if level <= 7:
-        return "intermediate"
-    return "advanced"
-
-
-def get_learning_band(level: int, learning_language: str = "en") -> dict:
-    language = normalize_language(learning_language)
-    bands = VOCAB_BANKS_BY_BAND if language == "en" else LEARNING_CONTENT[language]
-    return bands[get_band_key(clamp_level(level, 5))]
-
-
-def get_modules_for_level(level: int, learning_language: str = "en") -> dict:
-    return get_learning_band(level, learning_language)["modules"]
-
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -926,66 +819,6 @@ def review_error(
         "mastered": mastered,
         "next_review_at": next_review.isoformat(),
     }
-
-
-def mastery_rating_label(pct: float, checked_words: int, total_words: int) -> str:
-    if checked_words == 0:
-        return "Unchecked"
-    if pct >= 85 and checked_words == total_words:
-        return "Verified Mastered"
-    if pct >= 65:
-        return "Proficient"
-    if pct >= 35:
-        return "Developing"
-    return "Needs Practice"
-
-
-@app.get("/api/vocab/modules")
-def get_vocab_modules(
-    level: int = 5,
-    learning_language: str = "en",
-    user: dict = Depends(require_user),
-) -> dict:
-    lvl = clamp_level(level, 5)
-    learning_language = normalize_language(learning_language)
-    band = get_learning_band(lvl, learning_language)
-    modules_cfg = band["modules"]
-
-    with get_db() as conn:
-        rows = conn.execute(
-            "SELECT word_id, mastery_score, verified_checks, last_feedback, updated_at FROM vocab_progress WHERE user_id = ? AND learning_language = ?",
-            (user["id"], learning_language),
-        ).fetchall()
-    progress_map = {r["word_id"]: dict(r) for r in rows}
-
-    modules_out = []
-    for key, mod in modules_cfg.items():
-        words_out = []
-        scores = []
-        checked_words = 0
-        for w in mod["words"]:
-            prog = progress_map.get(
-                w["id"],
-                {"mastery_score": 0, "verified_checks": 0, "last_feedback": "", "updated_at": None},
-            )
-            scores.append(prog["mastery_score"])
-            if prog["verified_checks"] > 0:
-                checked_words += 1
-            words_out.append({**w, **prog})
-        pct = round(sum(scores) / max(1, len(scores)), 1)
-        modules_out.append(
-            {
-                "key": key,
-                "title": mod["title"],
-                "description": mod["description"],
-                "mastery_pct": pct,
-                "checked_words": checked_words,
-                "total_words": len(mod["words"]),
-                "rating": mastery_rating_label(pct, checked_words, len(mod["words"])),
-                "words": words_out,
-            }
-        )
-    return {"level": lvl, "learning_language": learning_language, "band_label": band["band_label"], "modules": modules_out}
 
 
 def _vocab_test_category(category_key: str) -> Optional[dict]:
@@ -2346,25 +2179,6 @@ def build_error_drill_prompt(user_id: int, level: int, learning_language: str = 
     )
 
 
-def build_vocab_drill_prompt(module_key: str, level: int, learning_language: str = "en") -> str:
-    learning_language = normalize_language(learning_language)
-    mod = get_modules_for_level(level, learning_language).get(module_key)
-    if not mod:
-        bands = VOCAB_BANKS_BY_BAND if learning_language == "en" else LEARNING_CONTENT[learning_language]
-        for band in bands.values():
-            if module_key in band["modules"]:
-                mod = band["modules"][module_key]
-                break
-    if not mod:
-        return build_grammar_drill_prompt(level, 6, 6, learning_language)
-    terms = ", ".join(w["term"] for w in mod["words"])
-    return (
-        f"Run a {LANGUAGE_NAMES[learning_language]} vocabulary coaching session for topic '{mod['title']}' at level {level}/10. "
-        f"Target words: {terms}. "
-        "Introduce 2 target words with IPA and example sentences, then ask the student to use them in a natural sentence."
-    )
-
-
 def build_setup_message(
     level: int,
     grammar_focus: int,
@@ -2438,7 +2252,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v16";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v17";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2643,7 +2457,6 @@ PWA_HTML = """<!doctype html>
     <nav class="row tabs hidden" aria-label="Main navigation">
       <button data-tab="tutor" class="active" type="button" aria-current="page"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3a3 3 0 0 0 3 3h1v-6H6"/><path d="M12 3a7 7 0 0 1 7 7v3a3 3 0 0 1-3 3h-1v-6h3"/><path d="M9 19h6"/></svg><span data-i18n="Tutor">Tutor</span></button>
       <button data-tab="errors" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="Errors & Drills">Errors & Drills</span></button>
-      <button data-tab="vocab" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Z"/><path d="M4 17a2.5 2.5 0 0 1 2.5-2.5H20M8 7h8"/></svg><span data-i18n="Vocabulary Practice">Vocabulary Practice</span></button>
       <button data-tab="vocabtest" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="m8 10 2 2 4-4M8 16h8"/></svg><span data-i18n="Vocabulary Test">Vocabulary Test</span></button>
       <button id="adminTabBtn" data-tab="admin" class="hidden" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span data-i18n="Admin">Admin</span></button>
     </nav>
@@ -2663,7 +2476,6 @@ PWA_HTML = """<!doctype html>
           <button id="drillBtn" class="secondary" type="button" data-i18n="Grammar Drill">Grammar Drill</button>
           <button id="pronDrillBtn" class="secondary" type="button" data-i18n="Perfect Pronunciation">Perfect Pronunciation</button>
           <button id="errDrillBtn" class="secondary" type="button" data-i18n="Eliminate Errors Drill">Eliminate Errors Drill</button>
-          <button id="openVocabPracticeBtn" class="secondary" type="button" data-i18n="Open Vocabulary Practice">Open Vocabulary Practice</button>
           <button id="openVocabTestBtn" class="secondary" type="button" data-i18n="Configure Vocabulary Test">Configure Vocabulary Test</button>
           <button id="clearLiveBtn" class="secondary" type="button" data-i18n="Clear Live Fixes">Clear Live Fixes</button>
         </div>
@@ -2730,17 +2542,6 @@ PWA_HTML = """<!doctype html>
         </details>
       </div>
       <div id="errorHistory"></div>
-    </section>
-
-    <section id="tab-vocab" class="hidden">
-      <div class="row between panel" style="padding:10px 14px;">
-        <div>
-          <strong id="vocabBandLabel" data-i18n="Vocabulary Topics">Vocabulary Topics</strong>
-          <div class="muted" data-i18n="Explore topic vocabulary, then practice aloud with the tutor.">Explore topic vocabulary, then practice aloud with the tutor.</div>
-        </div>
-        <button id="regenVocabBtn" class="secondary" type="button" data-i18n="Generate for Level">Generate for Level</button>
-      </div>
-      <div id="vocabModules"></div>
     </section>
 
     <div id="adminAccessDenied" class="panel hidden" role="status">
@@ -2994,7 +2795,6 @@ $("learningLanguageSelect").onchange = async () => {
   sendLanguageSettings();
   if (!$("appBox").classList.contains("hidden")) {
     loadErrors();
-    loadVocab();
   }
   if (!$("pronBox").classList.contains("hidden")) {
     const drill = await loadPronunciationDrill(true);
@@ -3047,7 +2847,7 @@ async function api(path, opts={}){
   return text ? JSON.parse(text) : {};
 }
 
-const TAB_NAMES = ["tutor", "errors", "vocab", "vocabtest", "admin"];
+const TAB_NAMES = ["tutor", "errors", "vocabtest", "admin"];
 let displayedUser=null, currentAdminDashboard=null;
 
 function showTab(tab, scroll=false){
@@ -3059,7 +2859,6 @@ function showTab(tab, scroll=false){
   });
   TAB_NAMES.forEach((name) => $(`tab-${name}`).classList.toggle("hidden", name !== tab));
   if (tab === "errors") loadErrors();
-  if (tab === "vocab") loadVocab();
   if (tab === "vocabtest") loadVocabularyTest();
   if (tab === "admin") loadAdmin();
   if (scroll){
@@ -3132,7 +2931,6 @@ $("logoutBtn").onclick = async () => { await api("/api/auth/logout", { method:"P
 document.querySelectorAll(".tabs button").forEach((button) => {
   button.onclick = () => showTab(button.dataset.tab, true);
 });
-$("openVocabPracticeBtn").onclick = () => showTab("vocab", true);
 $("openVocabTestBtn").onclick = () => showTab("vocabtest", true);
 
 function syncSliders(){
@@ -3345,33 +3143,6 @@ $("clearHistoryBtn").onclick = async () => {
   await api(`/api/errors?learning_language=${currentLearningLanguage}`, { method:"DELETE" });
   loadErrors();
 };
-
-async function loadVocab(){
-  const lvl = +$("lvl").value;
-  const data = await api(`/api/vocab/modules?level=${lvl}&learning_language=${currentLearningLanguage}`);
-  $("vocabBandLabel").textContent = tr("Topics for {band}", {band:data.band_label});
-  $("vocabModules").innerHTML = data.modules.map((m) => `
-    <div class="panel">
-      <div class="row between">
-        <div>
-          <strong>${esc(m.title)}</strong>
-          <div class="muted" style="margin-top:4px;">${esc(m.description)}</div>
-        </div>
-        <button class="secondary" onclick="drillVocab('${esc(m.key)}')">${tr("Practice in Tutor")}</button>
-      </div>
-      <div class="word-grid">
-        ${m.words.map((w) => `
-          <div class="card" style="margin:0;">
-            <div><strong>${esc(w.term)}</strong> <span class="ipa">${esc(w.ipa)}</span></div>
-            <div class="exp">${esc(w.definition)}</div>
-          </div>
-        `).join("")}
-      </div>
-    </div>
-  `).join("");
-}
-
-$("regenVocabBtn").onclick = loadVocab;
 
 function formatTestDuration(seconds){
   const total = Math.max(0, Math.floor(seconds || 0));
@@ -3763,12 +3534,6 @@ $("cancelVocabTestBtn").onclick = () => {
   clearInterval(vocabTestTimer);
   $("vocabTestSession").classList.add("hidden");
   $("startVocabTestBtn").disabled = false;
-};
-
-window.drillVocab = (module_key) => {
-  document.querySelector('[data-tab="tutor"]').click();
-  const cmd = {type:"vocab_drill", module_key, level:+$("lvl").value};
-  if (!sendCmd(cmd)) startSession(cmd);
 };
 
 function fmtTime(iso){
@@ -4277,7 +4042,7 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                             await gemini_ws.send(
                                 json.dumps({"clientContent": {"turns": [{"role": "user", "parts": [{"text": prompt}]}], "turnComplete": True}})
                             )
-                        elif t in ("grammar_drill", "pronunciation_drill", "error_drill", "vocab_drill"):
+                        elif t in ("grammar_drill", "pronunciation_drill", "error_drill"):
                             lvl = clamp_level(data.get("level"), level)
                             active_language = session_meta["learning_language"]
                             session_stats["drills"] += 1
@@ -4293,12 +4058,8 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                                 idx = int(data.get("index") or 0)
                                 detail = f"lvl={lvl}:idx={idx}"
                                 prompt = build_pronunciation_drill_prompt(lvl, idx, active_language)
-                            elif t == "error_drill":
-                                prompt = build_error_drill_prompt(user["id"], lvl, active_language)
                             else:
-                                mod_key = str(data.get("module_key") or "")
-                                detail = f"lvl={lvl}:{mod_key}"
-                                prompt = build_vocab_drill_prompt(mod_key, lvl, active_language)
+                                prompt = build_error_drill_prompt(user["id"], lvl, active_language)
                             record_usage(user["id"], t, detail, learning_language=active_language)
                             await gemini_ws.send(
                                 json.dumps(

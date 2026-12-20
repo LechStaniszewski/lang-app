@@ -16,7 +16,7 @@ if bashio::config.has_value 'admin_users'; then
 else
     export ADMIN_USERS=""
 fi
-export APP_VERSION="1.1.6"
+export APP_VERSION="1.1.7"
 export TUTOR_DB_PATH="/data/tutor.db"
 export INGRESS_TRUSTED_IPS="172.30.32.2"
 LOG_LEVEL="$(bashio::config 'log_level')"
