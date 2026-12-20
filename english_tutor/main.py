@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.4").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.5").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -2571,7 +2571,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v14";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v15";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2710,6 +2710,7 @@ PWA_HTML = """<!doctype html>
       body { padding:12px; }
       body.admin-mode #authBox, body.admin-mode #appBox { display:none !important; }
       body.admin-mode .desktop-notice { display:flex; min-height:calc(100vh - 24px); margin:0 auto; }
+      .language-settings-grid { grid-template-columns:1fr; }
       .vocab-test-category-grid,.vocab-test-question-grid { grid-template-columns:1fr; }
       #tab-vocabtest .row { align-items:stretch; }
       #tab-vocabtest button { min-height:46px; }
@@ -2720,21 +2721,6 @@ PWA_HTML = """<!doctype html>
   </style>
 </head>
 <body>
-  <details class="language-picker disclosure hidden">
-    <summary data-i18n="Language settings">Language settings</summary>
-    <div class="language-settings-grid">
-      <label for="languageSelect"><span data-i18n="Language">Language</span>
-        <select id="languageSelect" aria-label="Language" data-i18n-aria-label="Language">
-          <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
-        </select>
-      </label>
-      <label for="learningLanguageSelect"><span data-i18n="Learning language">Learning language</span>
-        <select id="learningLanguageSelect" aria-label="Learning language" data-i18n-aria-label="Learning language">
-          <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
-        </select>
-      </label>
-    </div>
-  </details>
   <div id="desktopNotice" class="panel desktop-notice" role="status">
     <div class="desktop-notice-icon" aria-hidden="true">
       <svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2">
@@ -2770,6 +2756,22 @@ PWA_HTML = """<!doctype html>
       </div>
       <button id="logoutBtn" class="secondary" type="button" data-i18n="Logout">Logout</button>
     </div>
+
+    <details id="languageSettings" class="language-picker disclosure hidden">
+      <summary data-i18n="Language settings">Language settings</summary>
+      <div class="language-settings-grid">
+        <label for="languageSelect"><span data-i18n="Language">Language</span>
+          <select id="languageSelect" aria-label="Language" data-i18n-aria-label="Language">
+            <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
+          </select>
+        </label>
+        <label for="learningLanguageSelect"><span data-i18n="Learning language">Learning language</span>
+          <select id="learningLanguageSelect" aria-label="Learning language" data-i18n-aria-label="Learning language">
+            <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
+          </select>
+        </label>
+      </div>
+    </details>
 
     <nav class="row tabs hidden" aria-label="Main navigation">
       <button data-tab="tutor" class="active" type="button" aria-current="page"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3a3 3 0 0 0 3 3h1v-6H6"/><path d="M12 3a7 7 0 0 1 7 7v3a3 3 0 0 1-3 3h-1v-6h3"/><path d="M9 19h6"/></svg><span data-i18n="Tutor">Tutor</span></button>
@@ -3211,6 +3213,7 @@ function updateLoggedInView(force=false){
   document.body.classList.toggle("admin-mode", showAdminDashboard);
   document.body.classList.toggle("learner-mode", !showAdminDashboard);
   $("adminTabBtn").classList.toggle("hidden", !showAdminDashboard);
+  $("languageSettings").classList.toggle("hidden", showAdminDashboard);
   if (viewChanged){
     if (showAdminDashboard){
       document.querySelector(".tabs").classList.add("hidden");

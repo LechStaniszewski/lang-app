@@ -15,7 +15,7 @@ AI voice tutor powered by the Gemini Live API, with real-time error tracking, gr
 | `admin_users` | *(unset)* | Optional comma-separated usernames allowed to view the **Admin** dashboard (e.g. `leszek,alice`). When unset, the first registered user is automatically admin. |
 | `log_level` | `info` | Uvicorn log verbosity (`debug`, `info`, `warning`, `error`). |
 
-The **Language** selector changes interface labels and messages. The **Learning language** selector changes the tutoring conversation, grammar and error drills, vocabulary material, pronunciation sentences, and saved progress. Each selection is remembered in that browser. Explanations use the selected interface language when helpful.
+After signing in, open **Language settings** in the app header to choose the interface language and learning language. The interface language changes labels and messages; the learning language changes the tutoring conversation, grammar and error drills, vocabulary material, pronunciation sentences, and saved progress. Each selection is remembered in that browser. Explanations use the selected interface language when helpful.
 
 ## Admin Dashboard
 
