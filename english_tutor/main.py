@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.5").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.6").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -331,18 +331,6 @@ def get_learning_band(level: int, learning_language: str = "en") -> dict:
 
 def get_modules_for_level(level: int, learning_language: str = "en") -> dict:
     return get_learning_band(level, learning_language)["modules"]
-
-
-def find_vocab_word(module_key: str, word_id: str, learning_language: str = "en") -> Optional[dict]:
-    language = normalize_language(learning_language)
-    bands = VOCAB_BANKS_BY_BAND if language == "en" else LEARNING_CONTENT[language]
-    for band in bands.values():
-        mod = band["modules"].get(module_key)
-        if mod:
-            for w in mod["words"]:
-                if w["id"] == word_id:
-                    return w
-    return None
 
 
 def now_utc() -> datetime:
@@ -689,13 +677,6 @@ class AuthPayload(BaseModel):
 
 class ErrorReviewPayload(BaseModel):
     outcome: str = Field(pattern="^(again|good|mastered)$")
-
-
-class VocabCheckPayload(BaseModel):
-    module_key: str
-    word_id: str
-    learning_language: str = "en"
-    attempt: str = Field(min_length=2, max_length=500)
 
 
 class VocabularyTestStartPayload(BaseModel):
@@ -1229,120 +1210,6 @@ def finish_vocabulary_test(
         "duration_sec": duration_sec,
         "level": category_progress["level"],
         "results": results,
-    }
-
-
-def grade_vocab_attempt_fallback(word: dict, attempt: str, learning_language: str) -> tuple[int, bool, str]:
-    token_pattern = r"[^\W_]+"
-    term_tokens = {t for t in re.findall(token_pattern, word["term"].lower(), flags=re.UNICODE) if len(t) > 2}
-    attempt_tokens = set(re.findall(token_pattern, attempt.lower(), flags=re.UNICODE))
-    def_tokens = {t for t in re.findall(token_pattern, word["definition"].lower(), flags=re.UNICODE) if len(t) > 3}
-
-    has_term = bool(term_tokens.intersection(attempt_tokens))
-    overlap = len(def_tokens.intersection(attempt_tokens))
-    long_enough = len(attempt.split()) >= 4
-    score = 15 + (45 if has_term else 0) + (20 if overlap >= 1 else 0) + (15 if long_enough else 0)
-    score = min(100, score)
-    passed = score >= 65
-    templates = {
-        "en": ("Verified usage of '{term}' in context (offline check).", "Include '{term}' clearly in a full sentence matching: {definition}"),
-        "fr": ("L’emploi de « {term} » dans son contexte est vérifié (contrôle hors ligne).", "Employez clairement « {term} » dans une phrase complète correspondant à cette définition : {definition}"),
-        "de": ("Die Verwendung von „{term}“ im Zusammenhang wurde offline geprüft.", "Verwenden Sie „{term}“ in einem vollständigen Satz, der zu dieser Definition passt: {definition}"),
-        "es": ("Uso de «{term}» en contexto verificado (comprobación sin conexión).", "Incluye «{term}» claramente en una frase completa que corresponda a esta definición: {definition}"),
-    }
-    good, retry = templates[normalize_language(learning_language)]
-    feedback = (good if passed else retry).format(term=word["term"], definition=word["definition"])
-    return score, passed, feedback
-
-
-def grade_vocab_attempt(word: dict, attempt: str, learning_language: str) -> tuple[int, bool, str]:
-    if not GEMINI_API_KEY:
-        return grade_vocab_attempt_fallback(word, attempt, learning_language)
-
-    prompt = (
-        f"Grade this {LANGUAGE_NAMES[learning_language]} vocabulary recall check strictly as JSON with keys "
-        '{"score": 0-100, "passed": true/false, "feedback": "short actionable note"}. '
-        f"Write the feedback in {LANGUAGE_NAMES[learning_language]}. "
-        f"Target word: {word['term']} ({word['ipa']})\n"
-        f"Definition: {word['definition']}\n"
-        f"Reference example: {word['example']}\n"
-        f"Learner attempt: {attempt}"
-    )
-    body = json.dumps(
-        {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json"},
-        }
-    ).encode("utf-8")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_CHECK_MODEL}:generateContent?key={GEMINI_API_KEY}"
-    )
-    req = urlrequest.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urlrequest.urlopen(req, timeout=10) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        text = payload["candidates"][0]["content"]["parts"][0]["text"]
-        parsed = json.loads(text)
-        score = max(0, min(100, int(parsed.get("score", 0))))
-        passed = bool(parsed.get("passed", score >= 65))
-        feedback = str(parsed.get("feedback") or "").strip() or grade_vocab_attempt_fallback(word, attempt, learning_language)[2]
-        return score, passed, feedback
-    except (urlerror.URLError, TimeoutError, KeyError, ValueError, TypeError, json.JSONDecodeError):
-        return grade_vocab_attempt_fallback(word, attempt, learning_language)
-
-
-@app.post("/api/vocab/check")
-def check_vocab(payload: VocabCheckPayload, user: dict = Depends(require_user)) -> dict:
-    learning_language = normalize_language(payload.learning_language)
-    word = find_vocab_word(payload.module_key, payload.word_id, learning_language)
-    if not word:
-        raise HTTPException(status_code=404, detail="Vocabulary item not found")
-
-    attempt = payload.attempt.strip()
-    check_score, passed, feedback = grade_vocab_attempt(word, attempt, learning_language)
-
-    with get_db() as conn:
-        row = conn.execute(
-            "SELECT mastery_score, verified_checks FROM vocab_progress WHERE user_id = ? AND word_id = ? AND learning_language = ?",
-            (user["id"], payload.word_id, learning_language),
-        ).fetchone()
-        prev_score = row["mastery_score"] if row else 0
-        prev_checks = row["verified_checks"] if row else 0
-
-        if prev_checks == 0:
-            new_score = check_score
-        else:
-            new_score = round(prev_score * 0.45 + check_score * 0.55)
-        new_score = max(0, min(100, int(new_score)))
-        new_checks = prev_checks + 1
-        ts = iso_now()
-
-        conn.execute(
-            """
-            INSERT INTO vocab_progress (user_id, module_key, word_id, learning_language, mastery_score, verified_checks, last_feedback, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(user_id, word_id) DO UPDATE SET
-                mastery_score = excluded.mastery_score,
-                verified_checks = excluded.verified_checks,
-                last_feedback = excluded.last_feedback,
-                updated_at = excluded.updated_at
-            """,
-            (user["id"], payload.module_key, payload.word_id, learning_language, new_score, new_checks, feedback, ts),
-        )
-    record_usage(
-        user["id"],
-        "vocab_check",
-        f"{payload.module_key}:{payload.word_id}:{'passed' if passed else 'failed'}:{check_score}",
-        learning_language=learning_language,
-    )
-    return {
-        "word_id": payload.word_id,
-        "check_score": check_score,
-        "passed": passed,
-        "feedback": feedback,
-        "mastery_score": new_score,
-        "verified_checks": new_checks,
     }
 
 
@@ -2571,7 +2438,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v15";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v16";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2776,7 +2643,7 @@ PWA_HTML = """<!doctype html>
     <nav class="row tabs hidden" aria-label="Main navigation">
       <button data-tab="tutor" class="active" type="button" aria-current="page"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3a3 3 0 0 0 3 3h1v-6H6"/><path d="M12 3a7 7 0 0 1 7 7v3a3 3 0 0 1-3 3h-1v-6h3"/><path d="M9 19h6"/></svg><span data-i18n="Tutor">Tutor</span></button>
       <button data-tab="errors" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="Errors & Drills">Errors & Drills</span></button>
-      <button data-tab="vocab" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Z"/><path d="M4 17a2.5 2.5 0 0 1 2.5-2.5H20M8 7h8"/></svg><span data-i18n="Vocabulary">Vocabulary</span></button>
+      <button data-tab="vocab" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Z"/><path d="M4 17a2.5 2.5 0 0 1 2.5-2.5H20M8 7h8"/></svg><span data-i18n="Vocabulary Practice">Vocabulary Practice</span></button>
       <button data-tab="vocabtest" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="m8 10 2 2 4-4M8 16h8"/></svg><span data-i18n="Vocabulary Test">Vocabulary Test</span></button>
       <button id="adminTabBtn" data-tab="admin" class="hidden" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span data-i18n="Admin">Admin</span></button>
     </nav>
@@ -2868,8 +2735,8 @@ PWA_HTML = """<!doctype html>
     <section id="tab-vocab" class="hidden">
       <div class="row between panel" style="padding:10px 14px;">
         <div>
-          <strong id="vocabBandLabel" data-i18n="Level Topics">Level Topics</strong>
-          <div class="muted" data-i18n="Automatically generated from your Teaching Level. Mastery updates only after a verified recall check.">Automatically generated from your Teaching Level. Mastery updates only after a verified recall check.</div>
+          <strong id="vocabBandLabel" data-i18n="Vocabulary Topics">Vocabulary Topics</strong>
+          <div class="muted" data-i18n="Explore topic vocabulary, then practice aloud with the tutor.">Explore topic vocabulary, then practice aloud with the tutor.</div>
         </div>
         <button id="regenVocabBtn" class="secondary" type="button" data-i18n="Generate for Level">Generate for Level</button>
       </div>
@@ -3487,23 +3354,16 @@ async function loadVocab(){
     <div class="panel">
       <div class="row between">
         <div>
-          <strong>${esc(m.title)}</strong> <span class="pill">${esc(tr(m.rating))} · ${m.mastery_pct}% (${m.checked_words}/${m.total_words} ${tr("checked")})</span>
+          <strong>${esc(m.title)}</strong>
           <div class="muted" style="margin-top:4px;">${esc(m.description)}</div>
         </div>
         <button class="secondary" onclick="drillVocab('${esc(m.key)}')">${tr("Practice in Tutor")}</button>
       </div>
-      <div class="bar-bg"><div class="bar-fill" style="width:${m.mastery_pct}%"></div></div>
       <div class="word-grid">
         ${m.words.map((w) => `
           <div class="card" style="margin:0;">
             <div><strong>${esc(w.term)}</strong> <span class="ipa">${esc(w.ipa)}</span></div>
             <div class="exp">${esc(w.definition)}</div>
-            <div class="muted" style="margin-top:6px;">${tr("Verified mastery")}: ${w.mastery_score}% (${w.verified_checks} ${tr("checks")})</div>
-            <div class="row" style="margin-top:8px;margin-bottom:4px;">
-              <input id="chk_${w.id}" placeholder="${esc(tr("Write a sentence using '{word}'...", {word:w.term}))}" style="flex:1;min-width:160px;" />
-              <button onclick="checkVocab('${m.key}','${w.id}')">${tr("Check")}</button>
-            </div>
-            <div id="fb_${w.id}" class="muted">${w.last_feedback ? esc(w.last_feedback) : esc(tr("No check yet."))}</div>
           </div>
         `).join("")}
       </div>
@@ -3903,19 +3763,6 @@ $("cancelVocabTestBtn").onclick = () => {
   clearInterval(vocabTestTimer);
   $("vocabTestSession").classList.add("hidden");
   $("startVocabTestBtn").disabled = false;
-};
-
-window.checkVocab = async (module_key, word_id) => {
-  const input = $(`chk_${word_id}`);
-  const attempt = (input?.value || "").trim();
-  if (attempt.length < 2) return;
-  const res = await api("/api/vocab/check", {
-    method: "POST",
-    body: JSON.stringify({ module_key, word_id, attempt, learning_language:currentLearningLanguage }),
-  });
-  await loadVocab();
-  const fb = $(`fb_${word_id}`);
-  if (fb) fb.textContent = `${tr(res.passed ? "Passed" : "Retry")} (${res.check_score}/100): ${res.feedback}`;
 };
 
 window.drillVocab = (module_key) => {

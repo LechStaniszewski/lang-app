@@ -7,7 +7,7 @@ This repository packages the **English Tutor** FastAPI + Gemini Live API voice t
 - **External reverse proxy access** (Nginx / Nginx Proxy Manager, Caddy, Traefik, Cloudflare Tunnel — at root `/` or under a subpath like `/tutor/`)
 - **Optional VPS HTTPS tunnel** (Nginx/TLS provisioning and reconnecting reverse SSH tunnel managed by the app)
 - **Admin-only desktop dashboard** (available only through local Home Assistant Ingress on desktop; other URLs and phone screens show the learner dashboard; includes selectable per-user language summaries and 30-day skill trends, feature usage, category-level vocabulary scores and time, speaking practice time, voice session metrics, error/vocab breakdowns, filterable activity log, and CSV export)
-- **Optional voice vocabulary tests** (the learner dashboard opens to a standard voice tutoring session; category selection is available as test setup, with 1,000 English–Polish word pairs across 10 categories and 100 subcategories)
+- **One optional voice vocabulary test** (the learner dashboard opens to a standard voice tutoring session; a separate topic browser offers spoken tutor drills, while the only test uses 1,000 English–Polish word pairs across 10 categories and 100 subcategories)
 - **Language-specific learning analytics** for English, French, German, and Spanish
 - **Persistent storage** in `/data/tutor.db` (included in Home Assistant backups)
 

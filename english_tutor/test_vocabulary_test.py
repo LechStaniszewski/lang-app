@@ -29,6 +29,11 @@ class VocabularyTestTests(unittest.TestCase):
         main.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
+    def test_only_category_vocabulary_test_endpoint_is_exposed(self):
+        routes = {route.path for route in main.app.routes}
+        self.assertIn("/api/vocabulary-test/start", routes)
+        self.assertNotIn("/api/vocab/check", routes)
+
     def test_catalog_has_requested_hierarchy_and_word_count(self):
         self.assertEqual(len(main.VOCAB_TEST_CATALOG), 10)
         self.assertEqual(sum(len(category["subcategories"]) for category in main.VOCAB_TEST_CATALOG), 100)
