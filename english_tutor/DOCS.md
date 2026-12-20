@@ -10,7 +10,20 @@ AI voice English tutor powered by the Gemini Live API, with real-time error trac
 | `gemini_live_model` | `models/gemini-live-1` | Gemini Live model identifier for real-time audio. |
 | `gemini_check_model` | `gemini-2.5-flash` | Gemini model identifier for vocabulary and pronunciation grading. |
 | `trust_ingress_user` | `false` | When `true`, users opening the app from the Home Assistant sidebar (Ingress) are signed in automatically using their Home Assistant username. Direct LAN and external reverse proxy requests still require username/password login. |
+| `admin_users` | *(unset)* | Optional comma-separated usernames allowed to view the **Admin** dashboard (e.g. `leszek,alice`). When unset, the first registered user is automatically admin. |
 | `log_level` | `info` | Uvicorn log verbosity (`debug`, `info`, `warning`, `error`). |
+
+## Admin Dashboard
+
+Admin users see an **Admin** tab in the app (also directly reachable at `/admin`) with:
+
+- Summary KPIs (total/active users, active logins, voice sessions & minutes, errors & mastery, vocab checks, pronunciation pass rate, tracked events)
+- Feature usage breakdown across all tools (voice sessions, drills, checks, reviews, exports, auth)
+- 14-day daily activity chart (events, voice sessions, errors, active users)
+- Error category mastery and vocabulary module breakdowns
+- Per-user statistics table with CSV export (`/api/admin/export.csv`)
+- Recent voice sessions (duration, drills, errors, audio chunks) and filterable activity log
+- System info (version, DB size, model IDs, Gemini key status, admin mode)
 
 ### Network
 

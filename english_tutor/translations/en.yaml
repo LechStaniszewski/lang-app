@@ -14,6 +14,12 @@ configuration:
       Automatically sign in users accessing through the Home Assistant sidebar
       (Ingress) using their Home Assistant username. Direct LAN and external
       reverse proxy connections still require username/password login.
+  admin_users:
+    name: Admin Users
+    description: >-
+      Optional comma-separated list of usernames allowed to open the Admin
+      dashboard (e.g. "leszek,alice"). When empty, the first registered user
+      is automatically granted admin access.
   log_level:
     name: Log Level
     description: Uvicorn HTTP and WebSocket logging verbosity.

@@ -5,6 +5,7 @@ This repository packages the **English Tutor** FastAPI + Gemini Live API voice t
 - **Home Assistant Ingress** (sidebar panel, works on LAN and remotely through HA's remote access / reverse proxy)
 - **Direct LAN access** on port `8199` (`http://<home-assistant-ip>:8199`)
 - **External reverse proxy access** (Nginx / Nginx Proxy Manager, Caddy, Traefik, Cloudflare Tunnel — at root `/` or under a subpath like `/tutor/`)
+- **Admin dashboard** (per-user statistics, feature usage, 14-day activity trend, voice session metrics, error/vocab breakdowns, filterable activity log, and CSV export)
 - **Persistent storage** in `/data/tutor.db` (included in Home Assistant backups)
 
 ## Repository Structure

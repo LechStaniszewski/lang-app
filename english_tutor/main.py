@@ -32,6 +32,12 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
+APP_VERSION = (os.getenv("APP_VERSION") or "1.0.2").strip()
+ADMIN_USERS = {
+    u.strip().lower()
+    for u in os.getenv("ADMIN_USERS", "").split(",")
+    if u.strip()
+}
 TRUST_INGRESS_USER = os.getenv("TRUST_INGRESS_USER", "false").strip().lower() in ("1", "true", "yes", "on")
 INGRESS_TRUSTED_IPS = {
     ip.strip()
@@ -40,6 +46,72 @@ INGRESS_TRUSTED_IPS = {
 }
 SESSION_COOKIE = "tutor_session"
 SESSION_TTL_DAYS = 30
+
+INGRESS_PREFIX_RE = re.compile(r"^/api/hassio_ingress/[^/]+")
+
+FEATURE_LABELS = {
+    "voice_session": "Voice Tutoring Sessions",
+    "grammar_drill": "Grammar Drill",
+    "pronunciation_drill": "Pronunciation Drill (Live)",
+    "error_drill": "Eliminate Errors Drill",
+    "vocab_drill": "Vocabulary Drill (Live)",
+    "pronunciation_check": "Pronunciation Checks",
+    "vocab_check": "Vocabulary Checks",
+    "error_review": "Error Reviews",
+    "errors_export_csv": "CSV Error Exports",
+    "errors_clear": "Error History Clears",
+    "login": "Logins",
+    "register": "Account Registrations",
+    "logout": "Logouts",
+}
+
+
+class IngressPathMiddleware:
+    """Normalize Ingress paths and double slashes for HTTP and WebSocket scopes."""
+
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        scope_type = scope.get("type")
+        if scope_type not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        prefix = (headers.get("x-forwarded-prefix") or headers.get("x-ingress-path") or "").strip()
+        if prefix:
+            scope["root_path"] = prefix.rstrip("/")
+
+        raw_path = scope.get("path") or ""
+        path = INGRESS_PREFIX_RE.sub("", raw_path)
+        path = re.sub(r"/{2,}", "/", path)
+        if not path:
+            path = "/"
+        if not path.startswith("/"):
+            path = "/" + path
+
+        if path != raw_path:
+            scope["path"] = path
+            scope["raw_path"] = path.encode("latin-1")
+
+        if scope_type != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_404_log(message):
+            if message.get("type") == "http.response.start" and message.get("status") == 404:
+                print(
+                    f"[404] {scope.get('method', '?')} raw_path={raw_path!r} normalized={path!r} "
+                    f"host={headers.get('host', '')!r} x-forwarded-prefix={headers.get('x-forwarded-prefix', '')!r} "
+                    f"x-ingress-path={headers.get('x-ingress-path', '')!r}"
+                )
+            await send(message)
+
+        await self.app(scope, receive, send_with_404_log)
+
+
+app.add_middleware(IngressPathMiddleware)
 
 LEVEL_LABELS = {
     1: "A1 · Absolute Beginner",
@@ -252,7 +324,8 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                last_seen_at TEXT
             );
 
             CREATE TABLE IF NOT EXISTS sessions (
@@ -291,6 +364,35 @@ def init_db() -> None:
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (user_id, word_id)
             );
+
+            CREATE TABLE IF NOT EXISTS usage_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                feature TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                duration_sec REAL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_usage_events_feature ON usage_events(feature);
+            CREATE INDEX IF NOT EXISTS idx_usage_events_user ON usage_events(user_id);
+            CREATE INDEX IF NOT EXISTS idx_usage_events_created ON usage_events(created_at);
+
+            CREATE TABLE IF NOT EXISTS tutor_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                level INTEGER NOT NULL DEFAULT 5,
+                grammar_focus INTEGER NOT NULL DEFAULT 6,
+                pronunciation_focus INTEGER NOT NULL DEFAULT 6,
+                drills_triggered INTEGER NOT NULL DEFAULT 0,
+                errors_logged INTEGER NOT NULL DEFAULT 0,
+                audio_chunks_in INTEGER NOT NULL DEFAULT 0,
+                audio_chunks_out INTEGER NOT NULL DEFAULT 0,
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                duration_sec REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tutor_sessions_user ON tutor_sessions(user_id);
+            CREATE INDEX IF NOT EXISTS idx_tutor_sessions_started ON tutor_sessions(started_at);
             """
         )
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(vocab_progress)").fetchall()}
@@ -298,6 +400,99 @@ def init_db() -> None:
             conn.execute("ALTER TABLE vocab_progress ADD COLUMN verified_checks INTEGER NOT NULL DEFAULT 0")
         if "last_feedback" not in cols:
             conn.execute("ALTER TABLE vocab_progress ADD COLUMN last_feedback TEXT NOT NULL DEFAULT ''")
+        user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "last_seen_at" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT")
+
+
+def record_usage(
+    user_id: Optional[int],
+    feature: str,
+    detail: str = "",
+    duration_sec: Optional[float] = None,
+) -> None:
+    ts = iso_now()
+    try:
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO usage_events (user_id, feature, detail, duration_sec, created_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, feature, str(detail)[:200], duration_sec, ts),
+            )
+            if user_id is not None:
+                conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (ts, user_id))
+    except sqlite3.Error as exc:
+        print(f"Usage logging error: {exc}")
+
+
+def touch_user(user_id: int) -> None:
+    try:
+        with get_db() as conn:
+            conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (iso_now(), user_id))
+    except sqlite3.Error:
+        pass
+
+
+def is_admin_user(user: dict) -> bool:
+    username = str(user.get("username") or "").strip().lower()
+    if ADMIN_USERS:
+        return username in ADMIN_USERS
+    with get_db() as conn:
+        row = conn.execute("SELECT MIN(id) AS min_id FROM users").fetchone()
+    return bool(row and row["min_id"] is not None and user.get("id") == row["min_id"])
+
+
+def start_tutor_session_record(user_id: int, meta: dict) -> int:
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO tutor_sessions (user_id, level, grammar_focus, pronunciation_focus, started_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                clamp_level(meta.get("level"), 5),
+                clamp_level(meta.get("grammar_focus"), 6),
+                clamp_level(meta.get("pronunciation_focus"), 6),
+                iso_now(),
+            ),
+        )
+        return int(cur.lastrowid)
+
+
+def finish_tutor_session_record(
+    session_id: int,
+    user_id: int,
+    started_at: datetime,
+    stats: dict,
+) -> None:
+    duration = max(0.0, round((now_utc() - started_at).total_seconds(), 2))
+    try:
+        with get_db() as conn:
+            conn.execute(
+                """
+                UPDATE tutor_sessions
+                SET ended_at = ?, duration_sec = ?, drills_triggered = ?,
+                    errors_logged = ?, audio_chunks_in = ?, audio_chunks_out = ?
+                WHERE id = ?
+                """,
+                (
+                    iso_now(),
+                    duration,
+                    stats.get("drills", 0),
+                    stats.get("errors", 0),
+                    stats.get("audio_in", 0),
+                    stats.get("audio_out", 0),
+                    session_id,
+                ),
+            )
+    except sqlite3.Error as exc:
+        print(f"Tutor session update error: {exc}")
+    record_usage(
+        user_id,
+        "voice_session",
+        f"lvl={stats.get('level', 5)} drills={stats.get('drills', 0)} errors={stats.get('errors', 0)}",
+        duration_sec=duration,
+    )
 
 
 @app.on_event("startup")
@@ -381,10 +576,18 @@ def require_user(
     client_host = request.client.host if request.client else None
     ingress_user = get_trusted_ingress_user(request.headers, client_host)
     if ingress_user:
-        return ingress_user
+        touch_user(ingress_user["id"])
+        return {**ingress_user, "is_admin": is_admin_user(ingress_user)}
     user = get_user_by_token(session_token)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    touch_user(user["id"])
+    return {**user, "is_admin": is_admin_user(user)}
+
+
+def require_admin(user: dict = Depends(require_user)) -> dict:
+    if not user.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Admin access required")
     return user
 
 
@@ -433,17 +636,20 @@ def register(payload: AuthPayload, request: Request, response: Response) -> dict
     username = payload.username.strip().lower()
     if len(username) < 2:
         raise HTTPException(status_code=400, detail="Username must be at least 2 characters.")
+    ts = iso_now()
     with get_db() as conn:
         existing = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
         if existing:
             raise HTTPException(status_code=409, detail="That username is already taken. Try logging in.")
         cur = conn.execute(
-            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
-            (username, hash_password(payload.password), iso_now()),
+            "INSERT INTO users (username, password_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
+            (username, hash_password(payload.password), ts, ts),
         )
         user_id = cur.lastrowid
     set_session_cookie(response, user_id, secure=is_secure_request(request))
-    return {"id": user_id, "username": username}
+    record_usage(user_id, "register")
+    user_info = {"id": user_id, "username": username}
+    return {**user_info, "is_admin": is_admin_user(user_info)}
 
 
 @app.post("/api/auth/login")
@@ -457,7 +663,9 @@ def login(payload: AuthPayload, request: Request, response: Response) -> dict:
         if not row or not verify_password(payload.password, row["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid username or password.")
     set_session_cookie(response, row["id"], secure=is_secure_request(request))
-    return {"id": row["id"], "username": row["username"]}
+    record_usage(row["id"], "login")
+    user_info = {"id": row["id"], "username": row["username"]}
+    return {**user_info, "is_admin": is_admin_user(user_info)}
 
 
 @app.post("/api/auth/logout")
@@ -466,9 +674,12 @@ def logout(
     response: Response,
     session_token: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE),
 ) -> dict:
+    user = get_user_by_token(session_token)
     if session_token:
         with get_db() as conn:
             conn.execute("DELETE FROM sessions WHERE token = ?", (session_token,))
+    if user:
+        record_usage(user["id"], "logout")
     response.delete_cookie(SESSION_COOKIE, path="/", secure=is_secure_request(request))
     return {"ok": True}
 
@@ -562,6 +773,7 @@ def export_errors_csv(user: dict = Depends(require_user)) -> PlainTextResponse:
     writer.writerow(["id", "category", "original", "correction", "ipa_hint", "explanation", "level", "reviews", "streak", "mastered", "created_at"])
     for r in rows:
         writer.writerow([r[k] for k in r.keys()])
+    record_usage(user["id"], "errors_export_csv", f"rows={len(rows)}")
     return PlainTextResponse(
         content=buf.getvalue(),
         media_type="text/csv; charset=utf-8",
@@ -573,6 +785,7 @@ def export_errors_csv(user: dict = Depends(require_user)) -> PlainTextResponse:
 def clear_errors(user: dict = Depends(require_user)) -> dict:
     with get_db() as conn:
         cur = conn.execute("DELETE FROM error_logs WHERE user_id = ?", (user["id"],))
+    record_usage(user["id"], "errors_clear", f"deleted={cur.rowcount}")
     return {"deleted": cur.rowcount}
 
 
@@ -613,6 +826,7 @@ def review_error(
             """,
             (review_count, streak, mastered, next_review.isoformat(), ts, error_id, user["id"]),
         )
+    record_usage(user["id"], "error_review", payload.outcome)
     return {
         "id": error_id,
         "review_count": review_count,
@@ -776,6 +990,11 @@ def check_vocab(payload: VocabCheckPayload, user: dict = Depends(require_user)) 
             """,
             (user["id"], payload.module_key, payload.word_id, new_score, new_checks, feedback, ts),
         )
+    record_usage(
+        user["id"],
+        "vocab_check",
+        f"{payload.module_key}:{payload.word_id}:{'passed' if passed else 'failed'}:{check_score}",
+    )
     return {
         "word_id": payload.word_id,
         "check_score": check_score,
@@ -879,6 +1098,11 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
             },
             {"level": 5, "grammar_focus": 5, "pronunciation_focus": 10},
         )
+    record_usage(
+        user["id"],
+        "pronunciation_check",
+        f"{'passed' if passed else 'failed'}:{score}",
+    )
     return {
         "score": score,
         "passed": passed,
@@ -886,6 +1110,395 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
         "feedback": feedback,
         "next_action": "next_sentence" if passed else "repeat_until_perfect",
     }
+
+
+def _safe_avg(values: list) -> float:
+    return round(sum(values) / len(values), 1) if values else 0.0
+
+
+def _collect_admin_overview() -> dict:
+    now = now_utc()
+    cutoff_24h = (now - timedelta(hours=24)).isoformat()
+    cutoff_7d = (now - timedelta(days=7)).isoformat()
+    now_iso = now.isoformat()
+    days = [(now - timedelta(days=i)).date().isoformat() for i in range(13, -1, -1)]
+
+    with get_db() as conn:
+        user_rows = conn.execute(
+            "SELECT id, username, created_at, last_seen_at FROM users ORDER BY id ASC"
+        ).fetchall()
+        min_user_id = user_rows[0]["id"] if user_rows else None
+
+        active_sess_map = {
+            r["user_id"]: r["cnt"]
+            for r in conn.execute(
+                "SELECT user_id, COUNT(*) AS cnt FROM sessions WHERE expires_at > ? GROUP BY user_id",
+                (now_iso,),
+            ).fetchall()
+        }
+
+        tutor_sess_by_user = {
+            r["user_id"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id,
+                       COUNT(*) AS cnt,
+                       COALESCE(SUM(duration_sec), 0) AS total_sec,
+                       COALESCE(SUM(drills_triggered), 0) AS drills
+                FROM tutor_sessions
+                GROUP BY user_id
+                """
+            ).fetchall()
+        }
+
+        err_by_user = {
+            r["user_id"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id,
+                       COUNT(*) AS total,
+                       COALESCE(SUM(mastered), 0) AS mastered,
+                       COALESCE(SUM(review_count), 0) AS reviews
+                FROM error_logs
+                GROUP BY user_id
+                """
+            ).fetchall()
+        }
+
+        vocab_by_user = {
+            r["user_id"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id,
+                       COALESCE(SUM(verified_checks), 0) AS checks,
+                       COALESCE(AVG(mastery_score), 0) AS avg_mastery
+                FROM vocab_progress
+                GROUP BY user_id
+                """
+            ).fetchall()
+        }
+
+        events_by_user = {
+            r["user_id"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT user_id,
+                       COUNT(*) AS total,
+                       SUM(CASE WHEN feature = 'pronunciation_check' THEN 1 ELSE 0 END) AS pron_checks,
+                       SUM(CASE WHEN feature = 'pronunciation_check' AND detail LIKE 'passed:%' THEN 1 ELSE 0 END) AS pron_passed,
+                       SUM(CASE WHEN feature IN ('grammar_drill','pronunciation_drill','error_drill','vocab_drill') THEN 1 ELSE 0 END) AS drills
+                FROM usage_events
+                WHERE user_id IS NOT NULL
+                GROUP BY user_id
+                """
+            ).fetchall()
+        }
+
+        feature_rows = conn.execute(
+            """
+            SELECT feature,
+                   COUNT(*) AS count,
+                   COUNT(DISTINCT user_id) AS unique_users,
+                   MAX(created_at) AS last_used_at
+            FROM usage_events
+            GROUP BY feature
+            ORDER BY count DESC, feature ASC
+            """
+        ).fetchall()
+
+        err_cat_rows = conn.execute(
+            """
+            SELECT category,
+                   COUNT(*) AS total,
+                   COALESCE(SUM(mastered), 0) AS mastered
+            FROM error_logs
+            GROUP BY category
+            ORDER BY total DESC
+            """
+        ).fetchall()
+
+        err_lvl_rows = conn.execute(
+            """
+            SELECT level, COUNT(*) AS count
+            FROM error_logs
+            GROUP BY level
+            ORDER BY level ASC
+            """
+        ).fetchall()
+
+        vocab_mod_rows = conn.execute(
+            """
+            SELECT module_key,
+                   COUNT(DISTINCT user_id) AS learners,
+                   COALESCE(SUM(verified_checks), 0) AS total_checks,
+                   COALESCE(AVG(mastery_score), 0) AS avg_mastery
+            FROM vocab_progress
+            GROUP BY module_key
+            ORDER BY total_checks DESC, module_key ASC
+            """
+        ).fetchall()
+
+        daily_events_rows = conn.execute(
+            """
+            SELECT substr(created_at, 1, 10) AS day,
+                   COUNT(*) AS events,
+                   COUNT(DISTINCT user_id) AS active_users
+            FROM usage_events
+            WHERE created_at >= ?
+            GROUP BY day
+            """,
+            (days[0],),
+        ).fetchall()
+        daily_sessions_rows = conn.execute(
+            """
+            SELECT substr(started_at, 1, 10) AS day,
+                   COUNT(*) AS voice_sessions
+            FROM tutor_sessions
+            WHERE started_at >= ?
+            GROUP BY day
+            """,
+            (days[0],),
+        ).fetchall()
+        daily_errors_rows = conn.execute(
+            """
+            SELECT substr(created_at, 1, 10) AS day,
+                   COUNT(*) AS errors_logged
+            FROM error_logs
+            WHERE created_at >= ?
+            GROUP BY day
+            """,
+            (days[0],),
+        ).fetchall()
+
+        totals_row = conn.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM sessions WHERE expires_at > ?) AS active_sessions,
+                (SELECT COUNT(*) FROM tutor_sessions) AS total_voice_sessions,
+                (SELECT COALESCE(SUM(duration_sec), 0) FROM tutor_sessions) AS total_voice_sec,
+                (SELECT COALESCE(AVG(duration_sec), 0) FROM tutor_sessions WHERE duration_sec IS NOT NULL) AS avg_voice_sec,
+                (SELECT COUNT(*) FROM error_logs) AS total_errors,
+                (SELECT COALESCE(SUM(mastered), 0) FROM error_logs) AS mastered_errors,
+                (SELECT COALESCE(SUM(review_count), 0) FROM error_logs) AS total_error_reviews,
+                (SELECT COALESCE(SUM(verified_checks), 0) FROM vocab_progress) AS total_vocab_checks,
+                (SELECT COALESCE(AVG(mastery_score), 0) FROM vocab_progress) AS avg_vocab_mastery,
+                (SELECT COUNT(*) FROM usage_events) AS total_events,
+                (SELECT COUNT(*) FROM usage_events WHERE created_at >= ?) AS events_24h,
+                (SELECT COUNT(*) FROM usage_events WHERE created_at >= ?) AS events_7d,
+                (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check') AS pron_total,
+                (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check' AND detail LIKE 'passed:%') AS pron_passed
+            """,
+            (now_iso, cutoff_24h, cutoff_7d),
+        ).fetchone()
+
+        recent_sess_rows = conn.execute(
+            """
+            SELECT ts.id, u.username, ts.level, ts.grammar_focus, ts.pronunciation_focus,
+                   ts.drills_triggered, ts.errors_logged, ts.audio_chunks_in, ts.audio_chunks_out,
+                   ts.started_at, ts.ended_at, ts.duration_sec
+            FROM tutor_sessions ts
+            JOIN users u ON u.id = ts.user_id
+            ORDER BY ts.id DESC
+            LIMIT 25
+            """
+        ).fetchall()
+
+        recent_evt_rows = conn.execute(
+            """
+            SELECT e.id, COALESCE(u.username, '(deleted)') AS username,
+                   e.feature, e.detail, e.duration_sec, e.created_at
+            FROM usage_events e
+            LEFT JOIN users u ON u.id = e.user_id
+            ORDER BY e.id DESC
+            LIMIT 50
+            """
+        ).fetchall()
+
+    users_out = []
+    active_24h = 0
+    active_7d = 0
+    for u in user_rows:
+        uid = u["id"]
+        last_seen = u["last_seen_at"] or u["created_at"]
+        if last_seen and last_seen >= cutoff_24h:
+            active_24h += 1
+        if last_seen and last_seen >= cutoff_7d:
+            active_7d += 1
+        ts_stat = tutor_sess_by_user.get(uid, {})
+        er_stat = err_by_user.get(uid, {})
+        vb_stat = vocab_by_user.get(uid, {})
+        ev_stat = events_by_user.get(uid, {})
+        pron_c = int(ev_stat.get("pron_checks") or 0)
+        pron_p = int(ev_stat.get("pron_passed") or 0)
+        u_is_admin = (u["username"].lower() in ADMIN_USERS) if ADMIN_USERS else (uid == min_user_id)
+        users_out.append(
+            {
+                "id": uid,
+                "username": u["username"],
+                "is_admin": u_is_admin,
+                "created_at": u["created_at"],
+                "last_seen_at": u["last_seen_at"],
+                "active_sessions": int(active_sess_map.get(uid, 0)),
+                "voice_sessions": int(ts_stat.get("cnt") or 0),
+                "voice_minutes": round(float(ts_stat.get("total_sec") or 0) / 60.0, 1),
+                "drills_total": int(ev_stat.get("drills") or ts_stat.get("drills") or 0),
+                "errors_total": int(er_stat.get("total") or 0),
+                "errors_mastered": int(er_stat.get("mastered") or 0),
+                "errors_reviews": int(er_stat.get("reviews") or 0),
+                "vocab_checks": int(vb_stat.get("checks") or 0),
+                "vocab_avg_mastery": round(float(vb_stat.get("avg_mastery") or 0), 1),
+                "pron_checks": pron_c,
+                "pron_pass_rate": round((pron_p / pron_c) * 100.0, 1) if pron_c else 0.0,
+                "total_events": int(ev_stat.get("total") or 0),
+            }
+        )
+
+    ev_map = {r["day"]: r for r in daily_events_rows}
+    ss_map = {r["day"]: r["voice_sessions"] for r in daily_sessions_rows}
+    er_map = {r["day"]: r["errors_logged"] for r in daily_errors_rows}
+    daily_activity = [
+        {
+            "date": d,
+            "events": int(ev_map[d]["events"]) if d in ev_map else 0,
+            "active_users": int(ev_map[d]["active_users"]) if d in ev_map else 0,
+            "voice_sessions": int(ss_map.get(d, 0)),
+            "errors_logged": int(er_map.get(d, 0)),
+        }
+        for d in days
+    ]
+
+    pron_total = int(totals_row["pron_total"] or 0)
+    pron_passed = int(totals_row["pron_passed"] or 0)
+    total_errors = int(totals_row["total_errors"] or 0)
+    mastered_errors = int(totals_row["mastered_errors"] or 0)
+    db_size = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+
+    return {
+        "summary": {
+            "total_users": len(user_rows),
+            "active_users_24h": active_24h,
+            "active_users_7d": active_7d,
+            "active_sessions": int(totals_row["active_sessions"] or 0),
+            "total_voice_sessions": int(totals_row["total_voice_sessions"] or 0),
+            "total_voice_minutes": round(float(totals_row["total_voice_sec"] or 0) / 60.0, 1),
+            "avg_voice_session_sec": round(float(totals_row["avg_voice_sec"] or 0), 1),
+            "total_errors": total_errors,
+            "mastered_errors": mastered_errors,
+            "unmastered_errors": max(0, total_errors - mastered_errors),
+            "total_error_reviews": int(totals_row["total_error_reviews"] or 0),
+            "total_vocab_checks": int(totals_row["total_vocab_checks"] or 0),
+            "avg_vocab_mastery": round(float(totals_row["avg_vocab_mastery"] or 0), 1),
+            "total_pronunciation_checks": pron_total,
+            "pronunciation_pass_rate": round((pron_passed / pron_total) * 100.0, 1) if pron_total else 0.0,
+            "total_usage_events": int(totals_row["total_events"] or 0),
+            "events_24h": int(totals_row["events_24h"] or 0),
+            "events_7d": int(totals_row["events_7d"] or 0),
+        },
+        "features": [
+            {
+                "feature": r["feature"],
+                "label": FEATURE_LABELS.get(r["feature"], r["feature"].replace("_", " ").title()),
+                "count": int(r["count"]),
+                "unique_users": int(r["unique_users"]),
+                "last_used_at": r["last_used_at"],
+            }
+            for r in feature_rows
+        ],
+        "error_categories": [
+            {
+                "category": r["category"],
+                "total": int(r["total"]),
+                "mastered": int(r["mastered"]),
+                "unmastered": max(0, int(r["total"]) - int(r["mastered"])),
+            }
+            for r in err_cat_rows
+        ],
+        "error_levels": [{"level": int(r["level"]), "count": int(r["count"])} for r in err_lvl_rows],
+        "vocab_modules": [
+            {
+                "module_key": r["module_key"],
+                "learners": int(r["learners"]),
+                "total_checks": int(r["total_checks"]),
+                "avg_mastery": round(float(r["avg_mastery"] or 0), 1),
+            }
+            for r in vocab_mod_rows
+        ],
+        "daily_activity": daily_activity,
+        "users": users_out,
+        "recent_sessions": [dict(r) for r in recent_sess_rows],
+        "recent_events": [dict(r) for r in recent_evt_rows],
+        "system": {
+            "app_version": APP_VERSION,
+            "db_path": str(DB_PATH),
+            "db_size_bytes": db_size,
+            "gemini_configured": bool(GEMINI_API_KEY),
+            "gemini_live_model": GEMINI_LIVE_MODEL,
+            "gemini_check_model": GEMINI_CHECK_MODEL,
+            "trust_ingress_user": TRUST_INGRESS_USER,
+            "admin_mode": "configured" if ADMIN_USERS else "first_user",
+            "server_time_utc": now_iso,
+        },
+    }
+
+
+@app.get("/api/admin/overview")
+def admin_overview(admin: dict = Depends(require_admin)) -> dict:
+    return _collect_admin_overview()
+
+
+@app.get("/api/admin/export.csv")
+def admin_export_csv(admin: dict = Depends(require_admin)) -> PlainTextResponse:
+    overview = _collect_admin_overview()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "id",
+            "username",
+            "is_admin",
+            "created_at",
+            "last_seen_at",
+            "active_sessions",
+            "voice_sessions",
+            "voice_minutes",
+            "drills_total",
+            "errors_total",
+            "errors_mastered",
+            "errors_reviews",
+            "vocab_checks",
+            "vocab_avg_mastery",
+            "pron_checks",
+            "pron_pass_rate",
+            "total_events",
+        ]
+    )
+    for u in overview["users"]:
+        writer.writerow(
+            [
+                u["id"],
+                u["username"],
+                u["is_admin"],
+                u["created_at"],
+                u["last_seen_at"] or "",
+                u["active_sessions"],
+                u["voice_sessions"],
+                u["voice_minutes"],
+                u["drills_total"],
+                u["errors_total"],
+                u["errors_mastered"],
+                u["errors_reviews"],
+                u["vocab_checks"],
+                u["vocab_avg_mastery"],
+                u["pron_checks"],
+                u["pron_pass_rate"],
+                u["total_events"],
+            ]
+        )
+    return PlainTextResponse(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="tutor_admin_users.csv"'},
+    )
 
 
 def build_grammar_drill_prompt(level: int, grammar_focus: int, pronunciation_focus: int) -> str:
@@ -1037,7 +1650,7 @@ PWA_HTML = """<!doctype html>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#0f172a; color:#f8fafc; padding:16px; max-width:920px; margin-inline:auto; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#0f172a; color:#f8fafc; padding:16px; max-width:1080px; margin-inline:auto; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
     .between { justify-content:space-between; }
     button, input, select { border-radius:10px; border:1px solid #334155; padding:10px 12px; font-size:14px; background:#1e293b; color:#f8fafc; }
@@ -1063,6 +1676,29 @@ PWA_HTML = """<!doctype html>
     .slider-grid { display:grid; gap:10px; }
     .slider-top { display:flex; justify-content:space-between; font-size:14px; margin-bottom:4px; }
     pre { background:#020617; border:1px solid #1e293b; border-radius:12px; padding:12px; font-size:12px; max-height:220px; overflow:auto; white-space:pre-wrap; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin-bottom:12px; }
+    .kpi { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:12px; }
+    .kpi-lbl { color:#94a3b8; font-size:12px; margin-bottom:4px; }
+    .kpi-val { font-size:22px; font-weight:700; color:#f8fafc; }
+    .kpi-sub { color:#94a3b8; font-size:11px; margin-top:2px; }
+    .two-col { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; }
+    .hbar-row { margin-bottom:8px; }
+    .hbar-top { display:flex; justify-content:space-between; font-size:13px; margin-bottom:3px; gap:8px; }
+    .hbar-bg { height:8px; background:#0f172a; border-radius:999px; overflow:hidden; }
+    .hbar-fill { height:100%; background:#38bdf8; border-radius:999px; }
+    .hbar-fill.green { background:#22c55e; }
+    .hbar-fill.amber { background:#f59e0b; }
+    .spark { display:flex; align-items:flex-end; gap:4px; height:110px; padding-top:8px; }
+    .spark-col { flex:1; display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end; min-width:14px; }
+    .spark-bar { width:100%; background:#38bdf8; border-radius:4px 4px 0 0; min-height:2px; }
+    .spark-lbl { font-size:10px; color:#64748b; margin-top:4px; }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #334155; white-space:nowrap; }
+    th { color:#94a3b8; font-weight:600; font-size:12px; }
+    tr:last-child td { border-bottom:0; }
+    .badge-admin { color:#fbbf24; border-color:#92400e; }
+    .badge-warn { color:#fca5a5; border-color:#991b1b; }
     .hidden { display:none; }
   </style>
 </head>
@@ -1096,6 +1732,7 @@ PWA_HTML = """<!doctype html>
       <button data-tab="tutor" class="active" type="button">Tutor</button>
       <button data-tab="errors" type="button">Errors & Drills</button>
       <button data-tab="vocab" type="button">Vocabulary</button>
+      <button id="adminTabBtn" data-tab="admin" class="hidden" type="button">Admin</button>
     </div>
 
     <section id="tab-tutor">
@@ -1172,6 +1809,67 @@ PWA_HTML = """<!doctype html>
       </div>
       <div id="vocabModules"></div>
     </section>
+
+    <section id="tab-admin" class="hidden">
+      <div class="row between panel" style="padding:10px 14px;">
+        <div class="row" style="margin:0;">
+          <strong>Admin Dashboard</strong>
+          <span id="adminSysPill" class="pill">Loading...</span>
+        </div>
+        <div class="row" style="margin:0;">
+          <button id="refreshAdminBtn" class="secondary" type="button">Reload</button>
+          <label class="muted"><input id="adminAutoRefresh" type="checkbox" /> Auto (30s)</label>
+          <a id="exportAdminCsvLink" href="api/admin/export.csv" style="text-decoration:none;"><button class="secondary" type="button">Export Users CSV</button></a>
+        </div>
+      </div>
+      <div id="adminAlert" class="err-banner hidden" style="margin-bottom:12px;"></div>
+      <div id="adminKpis" class="kpi-grid"></div>
+
+      <div class="two-col">
+        <div class="panel">
+          <div class="row between" style="margin-bottom:8px;"><strong>Feature Usage</strong><span class="muted">All-time events</span></div>
+          <div id="adminFeatures"></div>
+        </div>
+        <div class="panel">
+          <div class="row between" style="margin-bottom:8px;"><strong>Daily Activity (Last 14 Days)</strong><span class="muted">Tracked events</span></div>
+          <div id="adminDailyChart"></div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel">
+          <div class="row between" style="margin-bottom:8px;"><strong>Errors by Category</strong><span class="muted">Mastered vs total</span></div>
+          <div id="adminErrorCats"></div>
+        </div>
+        <div class="panel">
+          <div class="row between" style="margin-bottom:8px;"><strong>Vocabulary Modules</strong><span class="muted">Checks & avg mastery</span></div>
+          <div id="adminVocabMods"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row between" style="margin-bottom:8px;"><strong>All Users</strong><span id="adminUserCount" class="muted"></span></div>
+        <div class="table-wrap" id="adminUsersTable"></div>
+      </div>
+
+      <div class="panel">
+        <div class="row between" style="margin-bottom:8px;"><strong>Recent Voice Sessions</strong><span class="muted">Latest 25</span></div>
+        <div class="table-wrap" id="adminSessionsTable"></div>
+      </div>
+
+      <div class="panel">
+        <div class="row between" style="margin-bottom:8px;">
+          <strong>Recent Activity Log</strong>
+          <input id="adminEvtFilter" placeholder="Filter by user or feature..." style="padding:6px 10px;font-size:13px;min-width:200px;" />
+        </div>
+        <div class="table-wrap" id="adminEventsTable"></div>
+      </div>
+
+      <div class="panel">
+        <strong style="display:block;margin-bottom:8px;">System Info</strong>
+        <div id="adminSystemInfo" class="muted"></div>
+      </div>
+    </section>
   </div>
 
 <script>
@@ -1185,20 +1883,24 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":
 
 const BASE_PATH = (() => {
   let p = location.pathname;
-  if (p.endsWith("/test")) p = p.slice(0, -4);
+  for (const suffix of ["/test", "/index.html", "/admin"]) {
+    if (p.endsWith(suffix)) { p = p.slice(0, -suffix.length); break; }
+  }
   if (!p.endsWith("/")) p += "/";
   return p;
 })();
+const OPEN_ADMIN_INITIAL = location.pathname.endsWith("/admin");
 const apiUrl = (path) => `${BASE_PATH}${String(path).replace(/^\\/+/, "")}`;
 const wsUrl = (path) => {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${location.host}${apiUrl(path)}`;
 };
 if ($("exportCsvLink")) $("exportCsvLink").href = apiUrl("api/errors/export.csv");
+if ($("exportAdminCsvLink")) $("exportAdminCsvLink").href = apiUrl("api/admin/export.csv");
 if (!window.isSecureContext && $("httpsHint")) $("httpsHint").classList.remove("hidden");
 
 let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
-let pronIndex=0, pronAttempts=0, currentPronDrill=null;
+let pronIndex=0, pronAttempts=0, currentPronDrill=null, adminTimer=null, adminLastEvents=[];
 
 function log(m){ $("log").textContent += m + "\\n"; $("log").scrollTop = $("log").scrollHeight; }
 function setStatus(text, live=false){ $("statusPill").textContent = text; $("statusPill").classList.toggle("live", live); }
@@ -1230,8 +1932,11 @@ function showLoggedIn(user){
   $("whoAmI").textContent = user.username;
   if (user.ingress_user) $("logoutBtn").classList.add("hidden");
   else $("logoutBtn").classList.remove("hidden");
+  if (user.is_admin) $("adminTabBtn").classList.remove("hidden");
+  else $("adminTabBtn").classList.add("hidden");
   loadErrors();
   loadVocab();
+  if (OPEN_ADMIN_INITIAL && user.is_admin) $("adminTabBtn").click();
 }
 
 async function checkMe(){
@@ -1259,9 +1964,10 @@ document.querySelectorAll(".tabs button").forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("active"));
     b.classList.add("active");
-    ["tutor","errors","vocab"].forEach((t) => $("tab-"+t).classList.toggle("hidden", b.dataset.tab !== t));
+    ["tutor","errors","vocab","admin"].forEach((t) => $("tab-"+t).classList.toggle("hidden", b.dataset.tab !== t));
     if (b.dataset.tab === "errors") loadErrors();
     if (b.dataset.tab === "vocab") loadVocab();
+    if (b.dataset.tab === "admin") loadAdmin();
   };
 });
 
@@ -1510,6 +2216,154 @@ window.drillVocab = (module_key) => {
   if (!sendCmd(cmd)) startSession(cmd);
 };
 
+function fmtTime(iso){
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return isNaN(d) ? esc(iso) : d.toLocaleString();
+}
+function fmtDur(sec){
+  if (sec == null || isNaN(sec)) return "—";
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60), r = s % 60;
+  return `${m}m ${r}s`;
+}
+function fmtBytes(b){
+  if (!b) return "0 B";
+  if (b < 1024) return `${b} B`;
+  if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / 1048576).toFixed(2)} MB`;
+}
+
+function renderAdminEventsTable(){
+  const q = ($("adminEvtFilter").value || "").trim().toLowerCase();
+  const rows = q
+    ? adminLastEvents.filter((e) => `${e.username} ${e.feature} ${e.detail}`.toLowerCase().includes(q))
+    : adminLastEvents;
+  $("adminEventsTable").innerHTML = rows.length
+    ? `<table><thead><tr><th>Time</th><th>User</th><th>Feature</th><th>Detail</th><th>Duration</th></tr></thead><tbody>`
+      + rows.map((e) => `<tr><td>${fmtTime(e.created_at)}</td><td>${esc(e.username)}</td><td><span class="pill">${esc(e.feature)}</span></td><td class="muted">${esc(e.detail || "—")}</td><td>${e.duration_sec != null ? fmtDur(e.duration_sec) : "—"}</td></tr>`).join("")
+      + `</tbody></table>`
+    : '<p class="muted" style="margin:0;">No tracked activity events yet.</p>';
+}
+
+async function loadAdmin(){
+  const alertEl = $("adminAlert");
+  alertEl.classList.add("hidden");
+  try {
+    const d = await api("api/admin/overview");
+    const s = d.summary;
+    const sys = d.system;
+
+    $("adminSysPill").textContent = `v${sys.app_version} · ${fmtBytes(sys.db_size_bytes)} · ${sys.gemini_configured ? "Gemini Ready" : "No Gemini Key"}`;
+    $("adminSysPill").classList.toggle("live", sys.gemini_configured);
+    $("adminSysPill").classList.toggle("badge-warn", !sys.gemini_configured);
+
+    $("adminKpis").innerHTML = [
+      ["Users", s.total_users, `${s.active_users_24h} active 24h · ${s.active_users_7d} 7d`],
+      ["Active Logins", s.active_sessions, "Valid session tokens"],
+      ["Voice Sessions", s.total_voice_sessions, `${s.total_voice_minutes} min total · avg ${fmtDur(s.avg_voice_session_sec)}`],
+      ["Error Logs", s.total_errors, `${s.mastered_errors} mastered · ${s.unmastered_errors} due · ${s.total_error_reviews} reviews`],
+      ["Vocab Checks", s.total_vocab_checks, `Avg mastery ${s.avg_vocab_mastery}%`],
+      ["Pronunciation", s.total_pronunciation_checks, `Pass rate ${s.pronunciation_pass_rate}%`],
+      ["Tracked Events", s.total_usage_events, `${s.events_24h} last 24h · ${s.events_7d} last 7d`],
+    ].map(([lbl, val, sub]) => `<div class="kpi"><div class="kpi-lbl">${esc(lbl)}</div><div class="kpi-val">${esc(val)}</div><div class="kpi-sub">${esc(sub)}</div></div>`).join("");
+
+    const maxFeat = Math.max(1, ...d.features.map((f) => f.count));
+    $("adminFeatures").innerHTML = d.features.length
+      ? d.features.map((f) => `
+          <div class="hbar-row">
+            <div class="hbar-top"><span>${esc(f.label)}</span><span class="muted">${f.count} · ${f.unique_users} user${f.unique_users === 1 ? "" : "s"}</span></div>
+            <div class="hbar-bg"><div class="hbar-fill" style="width:${Math.round((f.count / maxFeat) * 100)}%"></div></div>
+          </div>`).join("")
+      : '<p class="muted" style="margin:0;">No feature events recorded yet. Usage populates automatically as users interact.</p>';
+
+    const maxDay = Math.max(1, ...d.daily_activity.map((x) => x.events));
+    $("adminDailyChart").innerHTML = `<div class="spark">`
+      + d.daily_activity.map((x) => {
+          const pct = Math.max(x.events > 0 ? 6 : 2, Math.round((x.events / maxDay) * 100));
+          const title = `${x.date}: ${x.events} events, ${x.voice_sessions} voice sessions, ${x.errors_logged} errors, ${x.active_users} active users`;
+          return `<div class="spark-col" title="${esc(title)}"><div class="spark-bar" style="height:${pct}%;opacity:${x.events > 0 ? 1 : 0.25}"></div><div class="spark-lbl">${esc(x.date.slice(8))}</div></div>`;
+        }).join("")
+      + `</div><div class="muted" style="margin-top:6px;">Hover bars for events, voice sessions, errors, and active users per day (UTC).</div>`;
+
+    const maxCat = Math.max(1, ...d.error_categories.map((c) => c.total));
+    $("adminErrorCats").innerHTML = d.error_categories.length
+      ? d.error_categories.map((c) => {
+          const pct = Math.round((c.mastered / Math.max(1, c.total)) * 100);
+          return `<div class="hbar-row">
+            <div class="hbar-top"><span>${esc(c.category)}</span><span class="muted">${c.mastered}/${c.total} mastered (${pct}%)</span></div>
+            <div class="hbar-bg"><div class="hbar-fill amber" style="width:${Math.round((c.total / maxCat) * 100)}%"></div></div>
+          </div>`;
+        }).join("")
+      : '<p class="muted" style="margin:0;">No logged errors yet.</p>';
+
+    $("adminVocabMods").innerHTML = d.vocab_modules.length
+      ? d.vocab_modules.map((m) => `
+          <div class="hbar-row">
+            <div class="hbar-top"><span>${esc(m.module_key)}</span><span class="muted">${m.total_checks} checks · ${m.learners} learner${m.learners === 1 ? "" : "s"} · ${m.avg_mastery}%</span></div>
+            <div class="hbar-bg"><div class="hbar-fill green" style="width:${Math.round(m.avg_mastery)}%"></div></div>
+          </div>`).join("")
+      : '<p class="muted" style="margin:0;">No vocabulary checks recorded yet.</p>';
+
+    $("adminUserCount").textContent = `${d.users.length} total`;
+    $("adminUsersTable").innerHTML = d.users.length
+      ? `<table><thead><tr><th>User</th><th>Role</th><th>Sessions</th><th>Voice</th><th>Drills</th><th>Errors (M/T)</th><th>Reviews</th><th>Vocab Checks</th><th>Vocab Avg</th><th>Pron Pass</th><th>Events</th><th>Last Seen</th></tr></thead><tbody>`
+        + d.users.map((u) => `<tr>
+            <td><strong>${esc(u.username)}</strong></td>
+            <td><span class="pill ${u.is_admin ? "badge-admin" : ""}">${u.is_admin ? "Admin" : "User"}</span></td>
+            <td>${u.active_sessions}</td>
+            <td>${u.voice_sessions} (${u.voice_minutes}m)</td>
+            <td>${u.drills_total}</td>
+            <td>${u.errors_mastered}/${u.errors_total}</td>
+            <td>${u.errors_reviews}</td>
+            <td>${u.vocab_checks}</td>
+            <td>${u.vocab_avg_mastery}%</td>
+            <td>${u.pron_checks ? `${u.pron_pass_rate}% (${u.pron_checks})` : "—"}</td>
+            <td>${u.total_events}</td>
+            <td class="muted">${fmtTime(u.last_seen_at || u.created_at)}</td>
+          </tr>`).join("")
+        + `</tbody></table>`
+      : '<p class="muted" style="margin:0;">No users yet.</p>';
+
+    $("adminSessionsTable").innerHTML = d.recent_sessions.length
+      ? `<table><thead><tr><th>Started</th><th>User</th><th>Level</th><th>Duration</th><th>Drills</th><th>Errors</th><th>Audio In/Out</th><th>Status</th></tr></thead><tbody>`
+        + d.recent_sessions.map((ts) => `<tr>
+            <td>${fmtTime(ts.started_at)}</td>
+            <td>${esc(ts.username)}</td>
+            <td>L${ts.level} (G${ts.grammar_focus}/P${ts.pronunciation_focus})</td>
+            <td>${fmtDur(ts.duration_sec)}</td>
+            <td>${ts.drills_triggered}</td>
+            <td>${ts.errors_logged}</td>
+            <td>${ts.audio_chunks_in} / ${ts.audio_chunks_out}</td>
+            <td><span class="pill ${ts.ended_at ? "" : "live"}">${ts.ended_at ? "Ended" : "Live"}</span></td>
+          </tr>`).join("")
+        + `</tbody></table>`
+      : '<p class="muted" style="margin:0;">No voice sessions recorded yet.</p>';
+
+    adminLastEvents = d.recent_events || [];
+    renderAdminEventsTable();
+
+    $("adminSystemInfo").innerHTML = [
+      `Database: <code>${esc(sys.db_path)}</code> (${fmtBytes(sys.db_size_bytes)})`,
+      `Models: live=<code>${esc(sys.gemini_live_model)}</code>, check=<code>${esc(sys.gemini_check_model)}</code>`,
+      `Ingress auto-login: <strong>${sys.trust_ingress_user ? "enabled" : "disabled"}</strong>`,
+      `Admin access mode: <strong>${sys.admin_mode === "configured" ? "configured (admin_users)" : "first registered user"}</strong>`,
+      `Server UTC: ${fmtTime(sys.server_time_utc)}`,
+    ].join(" · ");
+  } catch (e) {
+    alertEl.textContent = "Failed to load admin statistics: " + e.message;
+    alertEl.classList.remove("hidden");
+  }
+}
+
+$("refreshAdminBtn").onclick = loadAdmin;
+$("adminEvtFilter").oninput = renderAdminEventsTable;
+$("adminAutoRefresh").onchange = () => {
+  if (adminTimer) { clearInterval(adminTimer); adminTimer = null; }
+  if ($("adminAutoRefresh").checked) adminTimer = setInterval(loadAdmin, 30000);
+};
+
 if ("serviceWorker" in navigator && !BASE_PATH.includes("/api/hassio_ingress/")) {
   navigator.serviceWorker.register(apiUrl("sw.js"), { scope: BASE_PATH }).catch(() => {});
 }
@@ -1535,7 +2389,9 @@ async def get_sw() -> Response:
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/index.html", response_class=HTMLResponse)
 @app.get("/test", response_class=HTMLResponse)
+@app.get("/admin", response_class=HTMLResponse)
 async def get_test_page() -> HTMLResponse:
     return HTMLResponse(PWA_HTML)
 
@@ -1568,6 +2424,10 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
     session_meta = {"level": level, "grammar_focus": grammar_focus, "pronunciation_focus": pronunciation_focus}
     setup_message = build_setup_message(level, grammar_focus, pronunciation_focus)
 
+    started_at = now_utc()
+    tutor_session_id = start_tutor_session_record(user["id"], session_meta)
+    session_stats = {"level": level, "drills": 0, "errors": 0, "audio_in": 0, "audio_out": 0}
+
     try:
         async with websockets.connect(GEMINI_LIVE_URL) as gemini_ws:
             await gemini_ws.send(json.dumps(setup_message))
@@ -1579,6 +2439,7 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                         data = json.loads(msg)
                         t = data.get("type")
                         if t == "audio":
+                            session_stats["audio_in"] += 1
                             await gemini_ws.send(
                                 json.dumps(
                                     {
@@ -1592,6 +2453,8 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                             )
                         elif t in ("grammar_drill", "pronunciation_drill", "error_drill", "vocab_drill"):
                             lvl = clamp_level(data.get("level"), level)
+                            session_stats["drills"] += 1
+                            detail = f"lvl={lvl}"
                             if t == "grammar_drill":
                                 prompt = build_grammar_drill_prompt(
                                     lvl,
@@ -1600,11 +2463,15 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                                 )
                             elif t == "pronunciation_drill":
                                 idx = int(data.get("index") or 0)
+                                detail = f"lvl={lvl}:idx={idx}"
                                 prompt = build_pronunciation_drill_prompt(lvl, idx)
                             elif t == "error_drill":
                                 prompt = build_error_drill_prompt(user["id"], lvl)
                             else:
-                                prompt = build_vocab_drill_prompt(str(data.get("module_key") or ""), lvl)
+                                mod_key = str(data.get("module_key") or "")
+                                detail = f"lvl={lvl}:{mod_key}"
+                                prompt = build_vocab_drill_prompt(mod_key, lvl)
+                            record_usage(user["id"], t, detail)
                             await gemini_ws.send(
                                 json.dumps(
                                     {
@@ -1626,6 +2493,7 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                         for part in server_content.get("modelTurn", {}).get("parts", []):
                             inline_data = part.get("inlineData")
                             if inline_data and inline_data.get("mimeType", "").startswith("audio/pcm"):
+                                session_stats["audio_out"] += 1
                                 await client_ws.send_json({"type": "audio", "payload": inline_data["data"]})
                             if "text" in part:
                                 await client_ws.send_json({"type": "transcript", "role": "assistant", "text": part["text"]})
@@ -1637,6 +2505,7 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                             if call.get("name") == "log_language_error":
                                 args = call.get("args", {})
                                 err_id = save_error_to_db(user["id"], args, session_meta)
+                                session_stats["errors"] += 1
                                 await client_ws.send_json({"type": "error_correction", "data": {"id": err_id, **args}})
                                 responses.append({"id": call.get("id"), "name": call.get("name"), "response": {"status": "logged"}})
                         if responses:
@@ -1656,6 +2525,7 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
         except Exception:
             pass
     finally:
+        finish_tutor_session_record(tutor_session_id, user["id"], started_at, session_stats)
         try:
             await client_ws.close()
         except Exception:

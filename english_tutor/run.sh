@@ -11,6 +11,12 @@ fi
 export GEMINI_LIVE_MODEL="$(bashio::config 'gemini_live_model')"
 export GEMINI_CHECK_MODEL="$(bashio::config 'gemini_check_model')"
 export TRUST_INGRESS_USER="$(bashio::config 'trust_ingress_user')"
+if bashio::config.has_value 'admin_users'; then
+    export ADMIN_USERS="$(bashio::config 'admin_users')"
+else
+    export ADMIN_USERS=""
+fi
+export APP_VERSION="1.0.2"
 export TUTOR_DB_PATH="/data/tutor.db"
 export INGRESS_TRUSTED_IPS="172.30.32.2"
 LOG_LEVEL="$(bashio::config 'log_level')"
