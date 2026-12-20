@@ -6,7 +6,8 @@ This repository packages the **English Tutor** FastAPI + Gemini Live API voice t
 - **Direct LAN access** on port `8199` (`http://<home-assistant-ip>:8199`)
 - **External reverse proxy access** (Nginx / Nginx Proxy Manager, Caddy, Traefik, Cloudflare Tunnel — at root `/` or under a subpath like `/tutor/`)
 - **Optional VPS HTTPS tunnel** (Nginx/TLS provisioning and reconnecting reverse SSH tunnel managed by the app)
-- **Admin-only desktop dashboard** (per-user statistics, feature usage, 30-day activity and skill trends by learning language, speaking practice time, voice session metrics, error/vocab breakdowns, filterable activity log, and CSV export)
+- **Admin-only desktop dashboard** (per-user statistics, feature usage, 30-day activity and skill trends by learning language, category-level vocabulary scores and time, speaking practice time, voice session metrics, error/vocab breakdowns, filterable activity log, and CSV export)
+- **Voice-first learner vocabulary tests** (1,000 English–Polish word pairs across 10 categories and 100 subcategories; Polish clues are spoken, learners answer aloud, and category progress and time are tracked)
 - **Language-specific learning analytics** for English, French, German, and Spanish
 - **Persistent storage** in `/data/tutor.db` (included in Home Assistant backups)
 
@@ -25,6 +26,8 @@ english_tutor/
   translations/en.yaml         # UI labels/descriptions for Configuration tab
   translations/ui.json         # Interface translations
   translations/learning_content.json # Vocabulary and pronunciation material for French, German, and Spanish
+  translations/vocabulary_test_content.json # English–Polish category test bank (1,000 terms)
+  test_vocabulary_test.py       # Vocabulary catalog and persistence tests
 ```
 
 ## Install in Home Assistant
@@ -46,7 +49,7 @@ Copy the `english_tutor/` folder to `/addons/english_tutor/` on your Home Assist
 
 See [english_tutor/DOCS.md](english_tutor/DOCS.md) for full LAN, Ingress, and reverse proxy snippets (Nginx / Nginx Proxy Manager, Caddy, Cloudflare Tunnel, and subpath proxying).
 
-> **Note on microphone access:** Browsers require HTTPS (or `localhost`) for `navigator.mediaDevices.getUserMedia`. For live voice sessions, open the app through Home Assistant Ingress over HTTPS or via your HTTPS reverse proxy.
+> **Note on microphone access:** Spoken tutoring and vocabulary tests require HTTPS (or `localhost`) and a browser with speech recognition and speech synthesis support. For the best compatibility, open the app through Home Assistant Ingress over HTTPS or via your HTTPS reverse proxy.
 
 ## Local Development (Without Home Assistant)
 

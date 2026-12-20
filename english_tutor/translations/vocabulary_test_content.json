@@ -1,0 +1,164 @@
+{
+  "categories": [
+    {
+      "id": "daily_life",
+      "title": "Daily life",
+      "subcategories": [
+        {"id": "morning_routine", "title": "Morning routine", "words": ["wake up|obudzić się", "get up|wstać", "stretch|rozciągać się", "make the bed|pościelić łóżko", "wash my face|umyć twarz", "brush my teeth|umyć zęby", "take a shower|wziąć prysznic", "get dressed|ubrać się", "comb my hair|uczesać włosy", "have breakfast|zjeść śniadanie"]},
+        {"id": "evening_routine", "title": "Evening routine", "words": ["come home|wrócić do domu", "change clothes|przebrać się", "prepare dinner|przygotować kolację", "set the table|nakryć do stołu", "wash the dishes|pozmywać naczynia", "take a bath|wziąć kąpiel", "read a book|czytać książkę", "turn off the light|zgasić światło", "go to bed|iść spać", "fall asleep|zasnąć"]},
+        {"id": "time_calendar", "title": "Time and calendar", "words": ["midnight|północ", "noon|południe", "weekday|dzień powszedni", "weekend|weekend", "fortnight|dwa tygodnie", "calendar|kalendarz", "duration|trwanie", "deadline|termin końcowy", "anniversary|rocznica", "leap year|rok przestępny"]},
+        {"id": "daily_actions", "title": "Everyday actions", "words": ["borrow|pożyczyć", "lend|pożyczyć komuś", "forget|zapomnieć", "remember|pamiętać", "choose|wybrać", "decide|zdecydować", "wait|czekać", "notice|zauważyć", "carry|nosić", "tidy up|posprzątać"]},
+        {"id": "household_tasks", "title": "Household tasks", "words": ["vacuum|odkurzać", "sweep|zamiatać", "mop|myć podłogę", "dust|ścierać kurz", "do the laundry|robić pranie", "hang clothes|wieszać ubrania", "iron|prasować", "fold|składać", "recycle|segregować odpady", "water the plants|podlewać rośliny"]},
+        {"id": "clothing", "title": "Clothing", "words": ["sweater|sweter", "trousers|spodnie", "skirt|spódnica", "jacket|kurtka", "coat|płaszcz", "scarf|szalik", "gloves|rękawiczki", "belt|pasek", "socks|skarpetki", "sneakers|buty sportowe"]},
+        {"id": "personal_care", "title": "Personal care", "words": ["toothpaste|pasta do zębów", "toothbrush|szczoteczka do zębów", "shampoo|szampon", "conditioner|odżywka do włosów", "soap|mydło", "towel|ręcznik", "razor|maszynka do golenia", "cuticle|skórka paznokcia", "perfume|perfumy", "sunscreen|krem przeciwsłoneczny"]},
+        {"id": "weather", "title": "Weather", "words": ["drizzle|mżawka", "downpour|ulewa", "thunder|grzmot", "lightning|błyskawica", "breeze|lekki wiatr", "gust|poryw wiatru", "fog|mgła", "frost|szron", "hail|grad", "rainbow|tęcza"]},
+        {"id": "feelings", "title": "Feelings", "words": ["cheerful|pogodny", "lonely|samotny", "ashamed|zawstydzony", "relieved|uspokojony", "jealous|zazdrosny", "curious|ciekawy", "disappointed|rozczarowany", "grateful|wdzięczny", "nervous|zdenerwowany", "proud|dumny"]},
+        {"id": "errands", "title": "Errands", "words": ["post a letter|wysłać list", "pick up a parcel|odebrać paczkę", "withdraw cash|wypłacić gotówkę", "fill a prescription|zrealizować receptę", "drop off a package|nadać paczkę", "book an appointment|umówić wizytę", "pay a bill|opłacić rachunek", "make a photocopy|zrobić kserokopię", "get a haircut|obciąć włosy", "run an errand|załatwić sprawę"]}
+      ]
+    },
+    {
+      "id": "people",
+      "title": "People and relationships",
+      "subcategories": [
+        {"id": "family", "title": "Family", "words": ["mother|matka", "father|ojciec", "sibling|rodzeństwo", "grandmother|babcia", "grandfather|dziadek", "niece|siostrzenica lub bratanica", "nephew|siostrzeniec lub bratanek", "cousin|kuzyn lub kuzynka", "stepmother|macocha", "in-laws|teściowie"]},
+        {"id": "relationships", "title": "Relationships", "words": ["partner|partner", "spouse|małżonek", "fiance|narzeczony", "fiancee|narzeczona", "roommate|współlokator", "acquaintance|znajomy", "colleague|współpracownik", "peer|rówieśnik", "neighbor|sąsiad", "stranger|nieznajomy"]},
+        {"id": "appearance", "title": "Appearance", "words": ["freckle|piega", "wrinkle|zmarszczka", "beard|broda", "moustache|wąsy", "bald|łysy", "curly|kręcony", "straight-haired|prostowłosy", "slender|szczupły", "broad-shouldered|szeroki w ramionach", "complexion|cera"]},
+        {"id": "personality", "title": "Personality", "words": ["reliable|godny zaufania", "generous|hojny", "stubborn|uparty", "modest|skromny", "outgoing|towarzyski", "sensible|rozsądny", "patient|cierpliwy", "thoughtful|troskliwy", "ambitious|ambitny", "easygoing|wyluzowany"]},
+        {"id": "communication", "title": "Communication", "words": ["whisper|szeptać", "mumble|mamrotać", "interrupt|przerywać", "suggest|sugerować", "complain|narzekać", "apologize|przepraszać", "congratulate|gratulować", "persuade|przekonywać", "argue|kłócić się", "announce|ogłaszać"]},
+        {"id": "occupations", "title": "Occupations", "words": ["architect|architekt", "carpenter|stolarz", "plumber|hydraulik", "electrician|elektryk", "librarian|bibliotekarz", "accountant|księgowy", "journalist|dziennikarz", "pharmacist|farmaceuta", "cashier|kasjer", "mechanic|mechanik"]},
+        {"id": "community", "title": "Community", "words": ["volunteer|wolontariusz", "resident|mieszkaniec", "citizen|obywatel", "voter|wyborca", "organizer|organizator", "visitor|gość", "supporter|zwolennik", "audience|publiczność", "crowd|tłum", "team|zespół"]},
+        {"id": "life_stages", "title": "Stages of life", "words": ["newborn|noworodek", "toddler|małe dziecko", "teenager|nastolatek", "adult|dorosły", "elder|senior", "generation|pokolenie", "childhood|dzieciństwo", "adulthood|dorosłość", "retirement|emerytura", "lifespan|długość życia"]},
+        {"id": "social_events", "title": "Social occasions", "words": ["wedding|ślub", "reception|przyjęcie", "reunion|zjazd rodzinny", "farewell|pożegnanie", "gathering|spotkanie towarzyskie", "celebration|uroczystość", "invitation|zaproszenie", "host|gospodarz", "guest|gość", "toast|toast"]},
+        {"id": "social_verbs", "title": "Social actions", "words": ["introduce|przedstawić", "greet|witać", "accompany|towarzyszyć", "encourage|zachęcać", "comfort|pocieszać", "forgive|wybaczać", "trust|ufać", "respect|szanować", "admire|podziwiać", "reconcile|pogodzić się"]}
+      ]
+    },
+    {
+      "id": "food",
+      "title": "Food and cooking",
+      "subcategories": [
+        {"id": "fruit", "title": "Fruit", "words": ["pear|gruszka", "peach|brzoskwinia", "plum|śliwka", "apricot|morela", "grapefruit|grejpfrut", "watermelon|arbuz", "blueberry|borówka", "raspberry|malina", "cherry|wiśnia", "pineapple|ananas"]},
+        {"id": "vegetables", "title": "Vegetables", "words": ["cabbage|kapusta", "cauliflower|kalafior", "beetroot|burak", "celery|seler", "zucchini|cukinia", "eggplant|bakłażan", "radish|rzodkiewka", "leek|por", "parsnip|pasternak", "turnip|rzepa"]},
+        {"id": "grains_baking", "title": "Grains and baking", "words": ["oatmeal|owsianka", "rye|żyto", "barley|jęczmień", "flour|mąka", "yeast|drożdże", "dough|ciasto", "crumb|okruch", "crust|skórka", "pastry|ciasto kruche", "sourdough|zakwas"]},
+        {"id": "meat_fish", "title": "Meat and fish", "words": ["lamb|jagnięcina", "pork|wieprzowina", "veal|cielęcina", "turkey|indyk", "duck|kaczka", "trout|pstrąg", "salmon|łosoś", "herring|śledź", "shrimp|krewetka", "mussels|małże"]},
+        {"id": "dairy_eggs", "title": "Dairy and eggs", "words": ["yogurt|jogurt", "cream|śmietana", "cottage cheese|twaróg", "buttermilk|maślanka", "whey|serwatka", "butter|masło", "cheddar|cheddar", "parmesan|parmezan", "yolk|żółtko", "egg white|białko jajka"]},
+        {"id": "meals", "title": "Meals and dishes", "words": ["appetizer|przystawka", "main course|danie główne", "side dish|dodatek do dania", "dessert|deser", "casserole|zapiekanka", "stew|gulasz", "broth|bulion", "pancake|naleśnik", "dumpling|pieróg", "sandwich|kanapka"]},
+        {"id": "cooking_verbs", "title": "Cooking methods", "words": ["boil|gotować", "fry|smażyć", "bake|piec", "roast|piec w piekarniku", "grill|grillować", "steam|gotować na parze", "chop|siekać", "slice|kroić w plasterki", "stir|mieszać", "knead|ugniatać"]},
+        {"id": "kitchen_tools", "title": "Kitchen tools", "words": ["saucepan|rondel", "frying pan|patelnia", "colander|durszlak", "grater|tarka", "whisk|trzepaczka", "ladle|chochla", "cutting board|deska do krojenia", "peeler|obieraczka", "measuring cup|miarka kuchenna", "oven mitt|rękawica kuchenna"]},
+        {"id": "flavors", "title": "Flavors and texture", "words": ["sour|kwaśny", "bitter|gorzki", "spicy|pikantny", "bland|mdły", "savory|wytrawny", "crispy|chrupiący", "chewy|ciągnący", "tender|delikatny", "ripe|dojrzały", "stale|czerstwy"]},
+        {"id": "drinks", "title": "Drinks", "words": ["sparkling water|woda gazowana", "tap water|woda z kranu", "herbal tea|herbata ziołowa", "black coffee|czarna kawa", "hot chocolate|gorąca czekolada", "lemonade|lemoniada", "smoothie|koktajl owocowy", "milkshake|shake mleczny", "cider|cydr", "fizzy drink|napój gazowany"]}
+      ]
+    },
+    {
+      "id": "home_places",
+      "title": "Home and places",
+      "subcategories": [
+        {"id": "rooms", "title": "Rooms", "words": ["attic|strych", "basement|piwnica", "hallway|korytarz", "laundry room|pralnia", "pantry|spiżarnia", "study|gabinet", "porch|weranda", "balcony|balkon", "garage|garaż", "utility room|pomieszczenie gospodarcze"]},
+        {"id": "furniture", "title": "Furniture", "words": ["armchair|fotel", "bookshelf|regał na książki", "wardrobe|szafa", "dresser|komoda", "desk|biurko", "stool|stołek", "mattress|materac", "side table|stolik pomocniczy", "curtain|zasłona", "rug|dywan"]},
+        {"id": "appliances", "title": "Appliances", "words": ["dishwasher|zmywarka", "freezer|zamrażarka", "kettle|czajnik", "toaster|toster", "microwave|kuchenka mikrofalowa", "vacuum cleaner|odkurzacz", "washing machine|pralka", "dryer|suszarka bębnowa", "fan|wentylator", "humidifier|nawilżacz"]},
+        {"id": "house_parts", "title": "Parts of a house", "words": ["ceiling|sufit", "floorboard|deska podłogowa", "staircase|klatka schodowa", "railing|poręcz", "chimney|komin", "roof tile|dachówka", "doorknob|klamka", "window frame|rama okienna", "skylight|okno dachowe", "fence|ogrodzenie"]},
+        {"id": "home_repairs", "title": "Repairs and tools", "words": ["screwdriver|śrubokręt", "hammer|młotek", "wrench|klucz", "pliers|szczypce", "drill|wiertarka", "bolt|śruba z nakrętką", "screw|śruba", "glue|klej", "ladder|drabina", "toolbox|skrzynka z narzędziami"]},
+        {"id": "garden", "title": "Garden", "words": ["lawn|trawnik", "hedge|żywopłot", "flowerbed|klomb", "seedling|sadzonka", "compost|kompost", "shovel|łopata", "rake|grabie", "watering can|konewka", "greenhouse|szklarnia", "wheelbarrow|taczka"]},
+        {"id": "city_places", "title": "Places in a town", "words": ["town hall|ratusz", "post office|poczta", "fire station|remiza strażacka", "police station|komisariat", "bakery|piekarnia", "butcher's|sklep mięsny", "laundromat|pralnia samoobsługowa", "bookshop|księgarnia", "pharmacy|apteka", "playground|plac zabaw"]},
+        {"id": "public_buildings", "title": "Public buildings", "words": ["courthouse|sąd", "embassy|ambasada", "cathedral|katedra", "mosque|meczet", "synagogue|synagoga", "monastery|klasztor", "stadium|stadion", "museum|muzeum", "theater|teatr", "convention center|centrum konferencyjne"]},
+        {"id": "directions", "title": "Directions and location", "words": ["intersection|skrzyżowanie", "roundabout|rondo", "crosswalk|przejście dla pieszych", "sidewalk|chodnik", "alley|zaułek", "cul-de-sac|ślepa uliczka", "outskirts|obrzeża miasta", "city center|centrum miasta", "nearby|w pobliżu", "opposite|naprzeciwko"]},
+        {"id": "local_services", "title": "Local services", "words": ["dry cleaner|pralnia chemiczna", "hair salon|salon fryzjerski", "barbershop|barber shop", "repair shop|warsztat naprawczy", "recycling center|punkt recyklingu", "community center|dom kultury", "daycare|żłobek", "clinic|przychodnia", "bank branch|oddział banku", "pet groomer|salon pielęgnacji zwierząt"]}
+      ]
+    },
+    {
+      "id": "travel",
+      "title": "Travel and transport",
+      "subcategories": [
+        {"id": "transport", "title": "Transport", "words": ["commute|dojeżdżać", "vehicle|pojazd", "passenger|pasażer", "driver|kierowca", "conductor|konduktor", "fare|opłata za przejazd", "traffic jam|korek uliczny", "departure|odjazd", "arrival|przyjazd", "transfer|przesiadka"]},
+        {"id": "road_travel", "title": "Road travel", "words": ["motorway|autostrada", "toll road|droga płatna", "speed limit|ograniczenie prędkości", "petrol station|stacja benzynowa", "parking meter|parkomat", "seat belt|pas bezpieczeństwa", "windscreen|przednia szyba", "breakdown|awaria", "roadworks|roboty drogowe", "detour|objazd"]},
+        {"id": "rail_travel", "title": "Rail travel", "words": ["railway track|tor kolejowy", "platform|peron", "carriage|wagon", "sleeper train|pociąg sypialny", "ticket inspector|kontroler biletów", "rail pass|bilet okresowy", "timetable|rozkład jazdy", "signal|sygnalizacja", "level crossing|przejazd kolejowy", "luggage rack|półka na bagaż"]},
+        {"id": "air_travel", "title": "Air travel", "words": ["boarding pass|karta pokładowa", "aisle seat|miejsce przy przejściu", "window seat|miejsce przy oknie", "cabin crew|załoga pokładowa", "overhead locker|schowek nad siedzeniem", "turbulence|turbulencje", "runway|pas startowy", "air traffic control|kontrola ruchu lotniczego", "connecting flight|lot z przesiadką", "baggage claim|odbiór bagażu"]},
+        {"id": "accommodation", "title": "Accommodation", "words": ["guesthouse|pensjonat", "hostel|hostel", "resort|ośrodek wypoczynkowy", "vacancy|wolny pokój", "check-in|zameldowanie", "check-out|wymeldowanie", "room service|obsługa pokojowa", "deposit|kaucja", "single room|pokój jednoosobowy", "suite|apartament"]},
+        {"id": "luggage", "title": "Luggage", "words": ["suitcase|walizka", "backpack|plecak", "duffel bag|torba podróżna", "carry-on|bagaż podręczny", "luggage tag|zawieszka bagażowa", "packing cube|organizer do walizki", "travel adapter|adapter podróżny", "neck pillow|poduszka podróżna", "toiletry bag|kosmetyczka", "zipper|zamek błyskawiczny"]},
+        {"id": "booking", "title": "Bookings and tickets", "words": ["reservation|rezerwacja", "itinerary|plan podróży", "one-way ticket|bilet w jedną stronę", "return ticket|bilet powrotny", "fare class|klasa taryfowa", "cancellation|anulowanie", "refund|zwrot pieniędzy", "travel insurance|ubezpieczenie podróżne", "confirmation number|numer potwierdzenia", "booking fee|opłata rezerwacyjna"]},
+        {"id": "airport", "title": "At the airport", "words": ["departure lounge|hala odlotów", "check-in desk|stanowisko odprawy", "security check|kontrola bezpieczeństwa", "customs|odprawa celna", "immigration|kontrola imigracyjna", "gate|bramka", "duty-free|sklep wolnocłowy", "boarding|wejście na pokład", "delay|opóźnienie", "layover|międzylądowanie"]},
+        {"id": "sightseeing", "title": "Sightseeing", "words": ["landmark|znany zabytek", "guided tour|wycieczka z przewodnikiem", "viewpoint|punkt widokowy", "souvenir|pamiątka", "admission fee|opłata za wstęp", "audio guide|przewodnik audio", "historic district|dzielnica historyczna", "observation deck|taras widokowy", "travel brochure|broszura turystyczna", "walking tour|wycieczka piesza"]},
+        {"id": "travel_problems", "title": "Travel problems", "words": ["lost property|zgubiona rzecz", "missed connection|spóźnienie na przesiadkę", "overbooked|z nadkompletem rezerwacji", "road closure|zamknięcie drogi", "flat tire|przebita opona", "motion sickness|choroba lokomocyjna", "stolen passport|skradziony paszport", "emergency contact|kontakt alarmowy", "travel warning|ostrzeżenie dla podróżnych", "evacuation|ewakuacja"]}
+      ]
+    },
+    {
+      "id": "education_work",
+      "title": "Education and work",
+      "subcategories": [
+        {"id": "school_people", "title": "School community", "words": ["headteacher|dyrektor szkoły", "tutor|korepetytor", "lecturer|wykładowca", "pupil|uczeń", "graduate|absolwent", "schoolmate|kolega ze szkoły", "caretaker|dozorca", "dean|dziekan", "class representative|przewodniczący klasy", "counselor|doradca"]},
+        {"id": "classroom", "title": "Classroom", "words": ["whiteboard|tablica suchościeralna", "chalk|kreda", "marker pen|marker", "workbook|zeszyt ćwiczeń", "textbook|podręcznik", "projector|projektor", "noticeboard|tablica ogłoszeń", "lectern|mównica", "blackboard eraser|gąbka do tablicy", "attendance register|lista obecności"]},
+        {"id": "subjects", "title": "School subjects", "words": ["geography|geografia", "chemistry|chemia", "biology|biologia", "physics|fizyka", "history|historia", "literature|literatura", "economics|ekonomia", "philosophy|filozofia", "statistics|statystyka", "computer science|informatyka"]},
+        {"id": "study_actions", "title": "Studying", "words": ["revise|powtarzać materiał", "memorize|zapamiętywać", "highlight|zaznaczać", "summarize|streszczać", "research|prowadzić badania", "submit|oddawać", "enroll|zapisać się", "cram|kuć do egzaminu", "skip class|opuścić lekcję", "concentrate|skupiać się"]},
+        {"id": "exams", "title": "Exams and results", "words": ["multiple-choice|wielokrotnego wyboru", "essay question|pytanie opisowe", "oral exam|egzamin ustny", "resit|egzamin poprawkowy", "grade|ocena", "mark scheme|kryteria oceniania", "pass mark|próg zaliczenia", "certificate|certyfikat", "qualification|kwalifikacja", "transcript|wykaz ocen"]},
+        {"id": "office", "title": "Office", "words": ["stapler|zszywacz", "paper clip|spinacz", "envelope|koperta", "stationery|artykuły papiernicze", "filing cabinet|szafka na dokumenty", "printer|drukarka", "photocopier|kserokopiarka", "desk lamp|lampka biurkowa", "swivel chair|krzesło obrotowe", "extension cord|przedłużacz"]},
+        {"id": "work_roles", "title": "Work roles", "words": ["supervisor|przełożony", "trainee|stażysta", "apprentice|praktykant", "consultant|konsultant", "contractor|wykonawca", "recruiter|rekruter", "executive|członek zarządu", "co-founder|współzałożyciel", "freelancer|wolny strzelec", "intern|praktykant"]},
+        {"id": "meetings", "title": "Meetings", "words": ["agenda|porządek obrad", "minutes|protokół", "chairperson|przewodniczący", "attendee|uczestnik", "venue|miejsce spotkania", "presentation|prezentacja", "brainstorm|burza mózgów", "follow-up|dalsze działania", "action item|zadanie do wykonania", "conference call|telekonferencja"]},
+        {"id": "employment", "title": "Employment", "words": ["salary|pensja", "wage|wynagrodzenie", "promotion|awans", "resignation|rezygnacja z pracy", "redundancy|zwolnienie z przyczyn ekonomicznych", "probation|okres próbny", "pension|emerytura", "overtime|nadgodziny", "sick leave|zwolnienie chorobowe", "notice period|okres wypowiedzenia"]},
+        {"id": "business", "title": "Business", "words": ["invoice|faktura", "quotation|wycena", "revenue|przychód", "profit|zysk", "turnover|obrót", "shareholder|akcjonariusz", "headquarters|siedziba główna", "branch office|oddział firmy", "partnership|spółka", "competitor|konkurent"]}
+      ]
+    },
+    {
+      "id": "health_body",
+      "title": "Health and the body",
+      "subcategories": [
+        {"id": "body_parts", "title": "Body parts", "words": ["ankle|kostka", "elbow|łokieć", "wrist|nadgarstek", "shoulder blade|łopatka", "collarbone|obojczyk", "rib|żebro", "shin|goleń", "heel|pięta", "palm|dłoń", "jaw|szczęka"]},
+        {"id": "organs", "title": "Organs", "words": ["liver|wątroba", "kidney|nerka", "lung|płuco", "spleen|śledziona", "pancreas|trzustka", "bladder|pęcherz", "intestine|jelito", "thyroid|tarczyca", "artery|tętnica", "vein|żyła"]},
+        {"id": "symptoms", "title": "Symptoms", "words": ["rash|wysypka", "swelling|opuchlizna", "nausea|nudności", "dizziness|zawroty głowy", "chills|dreszcze", "fatigue|zmęczenie", "congestion|zatkany nos", "cramp|skurcz", "itch|swędzenie", "inflammation|stan zapalny"]},
+        {"id": "illnesses", "title": "Illnesses", "words": ["flu|grypa", "pneumonia|zapalenie płuc", "migraine|migrena", "asthma|astma", "diabetes|cukrzyca", "allergy|alergia", "infection|zakażenie", "arthritis|zapalenie stawów", "eczema|egzema", "concussion|wstrząśnienie mózgu"]},
+        {"id": "medical_care", "title": "Medical care", "words": ["consultation|konsultacja", "referral|skierowanie", "check-up|badanie kontrolne", "diagnosis|diagnoza", "treatment|leczenie", "surgery|operacja", "recovery|powrót do zdrowia", "waiting room|poczekalnia", "medical record|dokumentacja medyczna", "health insurance|ubezpieczenie zdrowotne"]},
+        {"id": "medical_staff", "title": "Medical staff", "words": ["surgeon|chirurg", "midwife|położna", "paramedic|ratownik medyczny", "dentist|dentysta", "optician|optyk", "therapist|terapeuta", "radiologist|radiolog", "anesthetist|anestezjolog", "dietitian|dietetyk", "caregiver|opiekun"]},
+        {"id": "medicine", "title": "Medicine and first aid", "words": ["bandage|bandaż", "plaster|plaster", "antiseptic|środek antyseptyczny", "painkiller|lek przeciwbólowy", "antibiotic|antybiotyk", "cough syrup|syrop na kaszel", "thermometer|termometr", "stethoscope|stetoskop", "syringe|strzykawka", "prescription|recepta"]},
+        {"id": "fitness", "title": "Fitness", "words": ["warm-up|rozgrzewka", "cool-down|ćwiczenia wyciszające", "push-up|pompka", "sit-up|brzuszek", "lunge|wykrok", "plank|deska", "repetition|powtórzenie", "stamina|wytrzymałość", "flexibility|elastyczność", "workout|trening"]},
+        {"id": "nutrition", "title": "Nutrition", "words": ["protein|białko", "carbohydrate|węglowodan", "fiber|błonnik", "vitamin|witamina", "mineral|minerał", "calorie|kaloria", "ingredient|składnik", "portion|porcja", "hydration|nawodnienie", "balanced diet|zbilansowana dieta"]},
+        {"id": "wellbeing", "title": "Wellbeing", "words": ["mindfulness|uważność", "meditation|medytacja", "stress|stres", "anxiety|lęk", "self-esteem|poczucie własnej wartości", "burnout|wypalenie", "counseling|poradnictwo", "resilience|odporność psychiczna", "sleep quality|jakość snu", "relaxation|relaks"]}
+      ]
+    },
+    {
+      "id": "nature",
+      "title": "Nature and environment",
+      "subcategories": [
+        {"id": "wild_animals", "title": "Wild animals", "words": ["fox|lis", "badger|borsuk", "otter|wydra", "hedgehog|jeż", "squirrel|wiewiórka", "beaver|bóbr", "lynx|ryś", "moose|łoś", "boar|dzik", "weasel|łasica"]},
+        {"id": "birds", "title": "Birds", "words": ["eagle|orzeł", "owl|sowa", "woodpecker|dzięcioł", "swallow|jaskółka", "stork|bocian", "sparrow|wróbel", "swan|łabędź", "heron|czapla", "raven|kruk", "falcon|sokół"]},
+        {"id": "insects", "title": "Insects and small creatures", "words": ["butterfly|motyl", "dragonfly|ważka", "ladybird|biedronka", "grasshopper|konik polny", "caterpillar|gąsienica", "beetle|chrząszcz", "wasp|osa", "moth|ćma", "earthworm|dżdżownica", "spider|pająk"]},
+        {"id": "plants", "title": "Plants", "words": ["fern|paproć", "moss|mech", "ivy|bluszcz", "daisy|stokrotka", "tulip|tulipan", "daffodil|żonkil", "lavender|lawenda", "dandelion|mniszek lekarski", "pine|sosna", "birch|brzoza"]},
+        {"id": "landscapes", "title": "Landscapes", "words": ["valley|dolina", "cliff|klif", "waterfall|wodospad", "meadow|łąka", "swamp|bagno", "cave|jaskinia", "plateau|płaskowyż", "canyon|kanion", "glacier|lodowiec", "volcano|wulkan"]},
+        {"id": "water", "title": "Water and coast", "words": ["shore|brzeg", "coastline|linia brzegowa", "bay|zatoka", "harbor|port", "estuary|ujście rzeki", "stream|strumień", "pond|staw", "marsh|mokradło", "tide|pływ", "current|prąd wodny"]},
+        {"id": "weather_climate", "title": "Climate", "words": ["drought|susza", "flood|powódź", "heatwave|fala upałów", "blizzard|zamieć śnieżna", "climate|klimat", "humidity|wilgotność", "forecast|prognoza", "temperature|temperatura", "precipitation|opady", "seasonal|sezonowy"]},
+        {"id": "environment", "title": "Environment", "words": ["pollution|zanieczyszczenie", "landfill|wysypisko śmieci", "emissions|emisje", "renewable|odnawialny", "conservation|ochrona przyrody", "habitat|siedlisko", "biodiversity|bioróżnorodność", "deforestation|wylesianie", "compostable|kompostowalny", "sustainability|zrównoważony rozwój"]},
+        {"id": "natural_materials", "title": "Natural materials", "words": ["clay|glina", "limestone|wapień", "granite|granit", "marble|marmur", "sandstone|piaskowiec", "quartz|kwarc", "copper|miedź", "coal|węgiel", "petroleum|ropa naftowa", "crystal|kryształ"]},
+        {"id": "outdoors", "title": "Outdoor activities", "words": ["hiking|wędrówka", "camping|biwakowanie", "birdwatching|obserwowanie ptaków", "fishing|wędkowanie", "canoeing|kajakarstwo", "climbing|wspinaczka", "trail|szlak", "nature reserve|rezerwat przyrody", "binoculars|lornetka", "compass|kompas"]}
+      ]
+    },
+    {
+      "id": "shopping_money",
+      "title": "Shopping and money",
+      "subcategories": [
+        {"id": "shopping_places", "title": "Shops", "words": ["department store|dom towarowy", "supermarket|supermarket", "convenience store|sklep całodobowy", "market stall|stoisko na targu", "outlet|sklep outletowy", "shopping mall|centrum handlowe", "hardware store|sklep z narzędziami", "florist|kwiaciarnia", "jeweler|jubiler", "optician's|salon optyczny"]},
+        {"id": "shopping_verbs", "title": "Shopping actions", "words": ["browse|przeglądać", "purchase|kupować", "exchange|wymienić", "return|zwrócić", "compare|porównywać", "queue|stać w kolejce", "try on|przymierzać", "haggle|targować się", "order|zamawiać", "deliver|dostarczać"]},
+        {"id": "clothing_shop", "title": "Clothes shopping", "words": ["fitting room|przymierzalnia", "size chart|tabela rozmiarów", "waistband|pas spodni", "hem|podwinięcie", "sleeve|rękaw", "collar|kołnierzyk", "fabric|tkanina", "cotton|bawełna", "wool|wełna", "linen|len"]},
+        {"id": "groceries", "title": "Groceries", "words": ["shopping list|lista zakupów", "basket|koszyk", "trolley|wózek sklepowy", "checkout|kasa", "aisle|alejka sklepowa", "shelf|półka", "barcode|kod kreskowy", "expiry date|data ważności", "weighed goods|towar na wagę", "carrier bag|torba na zakupy"]},
+        {"id": "prices", "title": "Prices and value", "words": ["bargain|okazja", "discount|zniżka", "markdown|obniżka ceny", "surcharge|dopłata", "wholesale|hurtowy", "retail|detaliczny", "affordable|niedrogi", "overpriced|za drogi", "worthwhile|opłacalny", "price tag|metka z ceną"]},
+        {"id": "payments", "title": "Payments", "words": ["cash|gotówka", "change|reszta", "debit card|karta debetowa", "credit card|karta kredytowa", "contactless|zbliżeniowy", "bank transfer|przelew bankowy", "installment|rata", "receipt|paragon", "cashback|zwrot części kosztów", "transaction|transakcja"]},
+        {"id": "banking", "title": "Banking", "words": ["savings account|konto oszczędnościowe", "current account|konto osobiste", "withdrawal|wypłata", "ledger|księga rachunkowa", "overdraft|debet", "interest rate|stopa procentowa", "mortgage|kredyt hipoteczny", "loan|pożyczka", "branch|oddział", "account balance|saldo konta"]},
+        {"id": "budgeting", "title": "Budgeting", "words": ["budget|budżet", "income|dochód", "outgoings|wydatki", "savings|oszczędności", "debt|dług", "expenditure|wydatek", "allowance|kieszonkowe", "subscription|abonament", "emergency fund|fundusz awaryjny", "financial goal|cel finansowy"]},
+        {"id": "business_trade", "title": "Trade", "words": ["supplier|dostawca", "customer|klient", "wholesaler|hurtownik", "retailer|sprzedawca detaliczny", "stock|zapas", "shipment|wysyłka", "warehouse|magazyn", "import|import", "export|eksport", "trade agreement|umowa handlowa"]},
+        {"id": "consumer_rights", "title": "Consumer rights", "words": ["warranty|gwarancja", "guarantee|rękojmia", "faulty|wadliwy", "complaint|reklamacja", "refund policy|zasady zwrotu", "consumer|konsument", "seller|sprzedawca", "proof of purchase|dowód zakupu", "replacement|wymiana", "customer service|obsługa klienta"]}
+      ]
+    },
+    {
+      "id": "culture_leisure",
+      "title": "Culture and leisure",
+      "subcategories": [
+        {"id": "books_reading", "title": "Books and reading", "words": ["novel|powieść", "poem|wiersz", "chapter|rozdział", "plot|fabuła", "character|postać", "author|autor", "publisher|wydawca", "bookmark|zakładka", "paperback|książka w miękkiej okładce", "fiction|beletrystyka"]},
+        {"id": "music", "title": "Music", "words": ["melody|melodia", "rhythm|rytm", "chorus|refren", "verse|zwrotka", "lyrics|tekst piosenki", "composer|kompozytor", "maestro|maestro", "drumstick|pałeczka perkusyjna", "violin|skrzypce", "rehearsal|próba"]},
+        {"id": "film_theater", "title": "Film and theater", "words": ["screenplay|scenariusz", "subtitle|napis", "director|reżyser", "cast|obsada", "scene|scena", "stage|scena teatralna", "backdrop|dekoracja sceniczna", "matinee|seans popołudniowy", "documentary|film dokumentalny", "premiere|premiera"]},
+        {"id": "art", "title": "Art", "words": ["painting|obraz", "sculpture|rzeźba", "canvas|płótno", "sketch|szkic", "portrait|portret", "landscape|pejzaż", "gallery|galeria", "exhibition|wystawa", "brushstroke|pociągnięcie pędzla", "watercolor|akwarela"]},
+        {"id": "photography", "title": "Photography", "words": ["shutter|migawka", "lens|obiektyw", "tripod|statyw", "flash|lampa błyskowa", "focus|ostrość", "exposure|ekspozycja", "portrait mode|tryb portretowy", "snapshot|migawka", "viewfinder|wizjer", "aperture|przysłona"]},
+        {"id": "sports", "title": "Sports", "words": ["referee|sędzia", "spectator|widz", "championship|mistrzostwa", "tournament|turniej", "scoreboard|tablica wyników", "opponent|przeciwnik", "substitute|rezerwowy", "training session|trening", "final|finał", "medal|medal"]},
+        {"id": "games", "title": "Games", "words": ["board game|gra planszowa", "playing card|karta do gry", "dice|kostka do gry", "chessboard|szachownica", "puzzle|układanka", "jigsaw|układanka obrazkowa", "game piece|pionek", "score|wynik", "turn|tura", "strategy|strategia"]},
+        {"id": "hobbies", "title": "Hobbies", "words": ["knitting|robienie na drutach", "sewing|szycie", "woodworking|stolarstwo hobbystyczne", "gardening|ogrodnictwo", "model-making|modelarstwo", "stargazing|obserwowanie gwiazd", "collecting|kolekcjonowanie", "scrapbooking|tworzenie albumów", "pottery|ceramika", "calligraphy|kaligrafia"]},
+        {"id": "events", "title": "Cultural events", "words": ["festival|festiwal", "parade|parada", "fair|jarmark", "concert|koncert", "recital|recital", "ceremony|ceremonia", "carnival|karnawał", "fireworks|fajerwerki", "street performer|artysta uliczny", "ticket booth|kasa biletowa"]},
+        {"id": "leisure", "title": "Leisure time", "words": ["picnic|piknik", "outing|wycieczka", "day trip|jednodniowa wycieczka", "sunbathing|opalanie", "sightseeing|zwiedzanie", "lounge|odpoczywać", "pastime|rozrywka", "leisure|czas wolny", "recreation|rekreacja", "weekend break|weekendowy wypad"]}
+      ]
+    }
+  ]
+}

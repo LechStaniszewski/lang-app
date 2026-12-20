@@ -19,7 +19,7 @@ The **Language** selector changes interface labels and messages. The **Learning 
 
 ## Admin Dashboard
 
-The app opens directly to the **Admin Dashboard** for authorized administrators (also directly reachable at `/admin`). The interface is designed for desktop and laptop screens; narrower screens show a notice to continue on a computer. Non-admin accounts see an access-denied message.
+The app opens directly to the **Admin Dashboard** for authorized administrators (also directly reachable at `/admin`). The dashboard is designed for desktop and laptop screens; narrower screens show a notice to continue on a computer. Learner accounts do not have dashboard access and open the vocabulary-test page instead.
 
 - Summary KPIs (total/active users, active logins, voice sessions & minutes, errors & mastery, vocab checks, pronunciation pass rate, tracked events)
 - Feature usage breakdown across all tools (voice sessions, drills, checks, reviews, exports, auth)
@@ -30,6 +30,13 @@ The app opens directly to the **Admin Dashboard** for authorized administrators 
 - Per-user statistics table with CSV export (`/api/admin/export.csv`)
 - Recent voice sessions (duration, drills, errors, audio chunks) and filterable activity log
 - System info (version, DB size, model IDs, Gemini key status, admin mode)
+- Vocabulary test results by category and learner, including estimated score level, accuracy, attempts, words tested, elapsed time, and daily progress.
+
+### Vocabulary tests
+
+Learner accounts open a focused, voice-first vocabulary-test page instead of the administrator dashboard. The learner page adapts to phone and desktop screens; administrator accounts remain on the desktop-only dashboard. The test bank contains 1,000 English terms with Polish clues, organized into 10 categories and 100 subcategories (10 words per subcategory). All categories are selected by default. Each selected category is tested separately with one random question from each of its 10 subcategories. The browser speaks each Polish clue and recognizes the learner's spoken English answer; answers and review words are not shown as typed text. This requires a secure browser context and browser support for speech recognition and speech synthesis (Chrome or Edge recommended). The browser's Web Speech implementation handles recognition, so its audio-processing policy depends on the browser provider. Recognized text is sent to the app for scoring but is not retained as an individual answer transcript.
+
+Learners can review their accuracy, 1–10 estimated category level, test count, and server-recorded time spent for every category, plus a daily accuracy chart. The level is calculated from the learner's cumulative category-test accuracy and is not a formal CEFR assessment. Administrators can see the same category-level results for each learner and aggregate category totals in the dashboard. Only completed tests contribute score and time metrics.
 
 ### Network
 
@@ -38,11 +45,11 @@ The app opens directly to the **Admin Dashboard** for authorized administrators 
 
 ## Persistence
 
-User accounts, sessions, error logs, and vocabulary mastery are stored in `/data/tutor.db`, which persists across restarts/updates and is included in Home Assistant backups.
+User accounts, sessions, error logs, vocabulary mastery, and completed vocabulary-test results and timings are stored in `/data/tutor.db`, which persists across restarts/updates and is included in Home Assistant backups.
 
 ## Accessing Locally & Remotely
 
-> **Microphone requirement:** Modern browsers only allow microphone access (`getUserMedia`) on **HTTPS** origins or `localhost`. Plain `http://<lan-ip>:8199` works for login, vocabulary checks, error review, and CSV export, while live voice sessions require HTTPS (via Home Assistant Ingress over HTTPS or a TLS reverse proxy).
+> **Microphone requirement:** Spoken tutoring and vocabulary tests require **HTTPS** or `localhost`, plus browser support for speech recognition and speech synthesis. Plain `http://<lan-ip>:8199` is suitable for login and administrator features; use Home Assistant Ingress over HTTPS or a TLS reverse proxy for voice learning.
 
 ### Option A: Through Home Assistant Ingress (Recommended)
 

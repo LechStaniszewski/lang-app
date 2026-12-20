@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import os
+import random
 import re
 import secrets
 import sqlite3
@@ -32,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.0.9").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.1").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -46,6 +47,37 @@ UI_TRANSLATIONS = json.loads(
 LEARNING_CONTENT = json.loads(
     (Path(__file__).parent / "translations" / "learning_content.json").read_text(encoding="utf-8")
 )
+VOCAB_TEST_CATALOG = json.loads(
+    (Path(__file__).parent / "translations" / "vocabulary_test_content.json").read_text(encoding="utf-8")
+)["categories"]
+for vocab_category in VOCAB_TEST_CATALOG:
+    for vocab_subcategory in vocab_category["subcategories"]:
+        vocab_subcategory["words"] = [
+            {
+                "id": f"{vocab_category['id']}_{vocab_subcategory['id']}_{index}",
+                "term": entry.split("|", 1)[0].strip(),
+                "hint": entry.split("|", 1)[1].strip(),
+            }
+            for index, entry in enumerate(vocab_subcategory["words"], start=1)
+        ]
+if (
+    len(VOCAB_TEST_CATALOG) != 10
+    or any(len(category["subcategories"]) != 10 for category in VOCAB_TEST_CATALOG)
+    or any(
+        len(subcategory["words"]) != 10
+        for category in VOCAB_TEST_CATALOG
+        for subcategory in category["subcategories"]
+    )
+):
+    raise ValueError("Vocabulary test content must contain 10 categories, 100 subcategories, and 1,000 words.")
+VOCAB_TEST_WORDS = [
+    word
+    for category in VOCAB_TEST_CATALOG
+    for subcategory in category["subcategories"]
+    for word in subcategory["words"]
+]
+if len({word["term"].casefold() for word in VOCAB_TEST_WORDS}) != 1000:
+    raise ValueError("Vocabulary test terms must be unique.")
 ADMIN_USERS = {
     u.strip().lower()
     for u in os.getenv("ADMIN_USERS", "").split(",")
@@ -70,6 +102,7 @@ FEATURE_LABELS = {
     "vocab_drill": "Vocabulary Drill (Live)",
     "pronunciation_check": "Pronunciation Checks",
     "vocab_check": "Vocabulary Checks",
+    "vocabulary_test": "Vocabulary Category Tests",
     "error_review": "Error Reviews",
     "errors_export_csv": "CSV Error Exports",
     "errors_clear": "Error History Clears",
@@ -392,6 +425,21 @@ def init_db() -> None:
                 PRIMARY KEY (user_id, word_id)
             );
 
+            CREATE TABLE IF NOT EXISTS vocabulary_test_sessions (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                category_key TEXT NOT NULL,
+                questions_json TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                completed_at TEXT,
+                duration_sec REAL,
+                correct INTEGER,
+                total INTEGER,
+                level INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS idx_vocabulary_test_user_category
+                ON vocabulary_test_sessions(user_id, category_key, completed_at);
+
             CREATE TABLE IF NOT EXISTS usage_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -648,6 +696,15 @@ class VocabCheckPayload(BaseModel):
     word_id: str
     learning_language: str = "en"
     attempt: str = Field(min_length=2, max_length=500)
+
+
+class VocabularyTestStartPayload(BaseModel):
+    category_key: str = Field(pattern=r"^[a-z0-9_]{1,60}$")
+
+
+class VocabularyTestFinishPayload(BaseModel):
+    session_id: str = Field(min_length=32, max_length=100)
+    answers: dict[str, str] = Field(min_length=1, max_length=20)
 
 
 class PronunciationCheckPayload(BaseModel):
@@ -948,6 +1005,231 @@ def get_vocab_modules(
             }
         )
     return {"level": lvl, "learning_language": learning_language, "band_label": band["band_label"], "modules": modules_out}
+
+
+def _vocab_test_category(category_key: str) -> Optional[dict]:
+    return next((category for category in VOCAB_TEST_CATALOG if category["id"] == category_key), None)
+
+
+def _vocab_test_level(accuracy: float) -> int:
+    return max(1, min(10, int((accuracy + 9) // 10)))
+
+
+def _vocab_test_progress(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT category_key, COUNT(*) AS tests,
+               COALESCE(SUM(correct), 0) AS correct,
+               COALESCE(SUM(total), 0) AS questions,
+               COALESCE(SUM(duration_sec), 0) AS duration_sec,
+               MAX(completed_at) AS last_test_at
+        FROM vocabulary_test_sessions
+        WHERE user_id = ? AND completed_at IS NOT NULL
+        GROUP BY category_key
+        """,
+        (user_id,),
+    ).fetchall()
+    progress_by_category = {row["category_key"]: row for row in rows}
+
+    progress = []
+    for category in VOCAB_TEST_CATALOG:
+        row = progress_by_category.get(category["id"])
+        questions = int(row["questions"] or 0) if row else 0
+        correct = int(row["correct"] or 0) if row else 0
+        accuracy = round(correct / questions * 100, 1) if questions else 0.0
+        level = _vocab_test_level(accuracy) if questions else 0
+        progress.append(
+            {
+                "category_key": category["id"],
+                "title": category["title"],
+                "subcategory_count": len(category["subcategories"]),
+                "word_count": sum(len(subcategory["words"]) for subcategory in category["subcategories"]),
+                "tests": int(row["tests"] or 0) if row else 0,
+                "questions_answered": questions,
+                "correct_answers": correct,
+                "accuracy": accuracy,
+                "level": level,
+                "time_spent_sec": round(float(row["duration_sec"] or 0), 1) if row else 0.0,
+                "last_test_at": row["last_test_at"] if row else None,
+            }
+        )
+    return progress
+
+
+def _normalize_test_answer(value: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", value.casefold(), flags=re.UNICODE).split())
+
+
+def _vocab_test_accepted_terms(hint: str) -> set[str]:
+    normalized_hint = _normalize_test_answer(hint)
+    return {
+        _normalize_test_answer(word["term"])
+        for word in VOCAB_TEST_WORDS
+        if _normalize_test_answer(word["hint"]) == normalized_hint
+    }
+
+
+@app.get("/api/vocabulary-test/catalog")
+def get_vocabulary_test_catalog(user: dict = Depends(require_user)) -> dict:
+    with get_db() as conn:
+        progress = _vocab_test_progress(conn, user["id"])
+        history_rows = conn.execute(
+            """
+            SELECT substr(completed_at, 1, 10) AS day, category_key,
+                   COUNT(*) AS tests, SUM(correct) AS correct, SUM(total) AS questions,
+                   COALESCE(SUM(duration_sec), 0) AS duration_sec
+            FROM vocabulary_test_sessions
+            WHERE user_id = ? AND completed_at IS NOT NULL
+            GROUP BY day, category_key
+            ORDER BY day
+            """,
+            (user["id"],),
+        ).fetchall()
+    return {
+        "categories": [
+            {
+                "id": category["id"],
+                "title": category["title"],
+                "subcategories": [
+                    {
+                        "id": subcategory["id"],
+                        "title": subcategory["title"],
+                        "words": len(subcategory["words"]),
+                    }
+                    for subcategory in category["subcategories"]
+                ],
+            }
+            for category in VOCAB_TEST_CATALOG
+        ],
+        "progress": progress,
+        "history": [
+            {
+                "date": row["day"],
+                "category_key": row["category_key"],
+                "tests": int(row["tests"] or 0),
+                "correct_answers": int(row["correct"] or 0),
+                "questions_answered": int(row["questions"] or 0),
+                "accuracy": round(int(row["correct"] or 0) / int(row["questions"] or 1) * 100, 1),
+                "time_spent_sec": round(float(row["duration_sec"] or 0), 1),
+            }
+            for row in history_rows
+        ],
+    }
+
+
+@app.post("/api/vocabulary-test/start")
+def start_vocabulary_test(
+    payload: VocabularyTestStartPayload,
+    user: dict = Depends(require_user),
+) -> dict:
+    category = _vocab_test_category(payload.category_key)
+    if not category:
+        raise HTTPException(status_code=404, detail="Vocabulary category not found.")
+
+    questions = []
+    for subcategory in category["subcategories"]:
+        word = random.choice(subcategory["words"])
+        questions.append(
+            {
+                "id": word["id"],
+                "subcategory": subcategory["title"],
+                "hint": word["hint"],
+                "term": word["term"],
+            }
+        )
+    random.shuffle(questions)
+    session_id = secrets.token_urlsafe(24)
+    started_at = iso_now()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO vocabulary_test_sessions (id, user_id, category_key, questions_json, started_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (session_id, user["id"], category["id"], json.dumps(questions, ensure_ascii=False), started_at),
+        )
+    return {
+        "session_id": session_id,
+        "category_key": category["id"],
+        "category_title": category["title"],
+        "questions": [
+            {"id": question["id"], "subcategory": question["subcategory"], "hint": question["hint"]}
+            for question in questions
+        ],
+    }
+
+
+@app.post("/api/vocabulary-test/finish")
+def finish_vocabulary_test(
+    payload: VocabularyTestFinishPayload,
+    user: dict = Depends(require_user),
+) -> dict:
+    if any(len(answer) > 100 for answer in payload.answers.values()):
+        raise HTTPException(status_code=422, detail="Answers must be 100 characters or fewer.")
+    with get_db() as conn:
+        session = conn.execute(
+            """
+            SELECT category_key, questions_json, started_at
+            FROM vocabulary_test_sessions
+            WHERE id = ? AND user_id = ? AND completed_at IS NULL
+            """,
+            (payload.session_id, user["id"]),
+        ).fetchone()
+        if not session:
+            raise HTTPException(status_code=404, detail="Active vocabulary test not found.")
+        questions = json.loads(session["questions_json"])
+        expected_ids = {question["id"] for question in questions}
+        if set(payload.answers) != expected_ids:
+            raise HTTPException(status_code=422, detail="Submit one answer for every test question.")
+
+        results = []
+        correct = 0
+        for question in questions:
+            accepted_terms = _vocab_test_accepted_terms(question["hint"])
+            is_correct = _normalize_test_answer(payload.answers[question["id"]]) in accepted_terms
+            correct += int(is_correct)
+            results.append(
+                {
+                    "id": question["id"],
+                    "hint": question["hint"],
+                    "answer": question["term"],
+                    "correct": is_correct,
+                }
+            )
+        total = len(questions)
+        accuracy = round(correct / total * 100, 1)
+        level = _vocab_test_level(accuracy)
+        started_at = datetime.fromisoformat(session["started_at"])
+        duration_sec = round(max(0.0, min(3600.0, (now_utc() - started_at).total_seconds())), 1)
+        completed_at = iso_now()
+        updated = conn.execute(
+            """
+            UPDATE vocabulary_test_sessions
+            SET completed_at = ?, duration_sec = ?, correct = ?, total = ?, level = ?
+            WHERE id = ? AND user_id = ? AND completed_at IS NULL
+            """,
+            (completed_at, duration_sec, correct, total, level, payload.session_id, user["id"]),
+        )
+        if updated.rowcount != 1:
+            raise HTTPException(status_code=409, detail="This vocabulary test has already been completed.")
+        progress = _vocab_test_progress(conn, user["id"])
+
+    record_usage(
+        user["id"],
+        "vocabulary_test",
+        f"{session['category_key']}:{correct}/{total}",
+        duration_sec=duration_sec,
+        learning_language="en",
+    )
+    category_progress = next(item for item in progress if item["category_key"] == session["category_key"])
+    return {
+        "correct": correct,
+        "total": total,
+        "accuracy": accuracy,
+        "duration_sec": duration_sec,
+        "level": category_progress["level"],
+        "results": results,
+    }
 
 
 def grade_vocab_attempt_fallback(word: dict, attempt: str, learning_language: str) -> tuple[int, bool, str]:
@@ -1256,6 +1538,32 @@ def _collect_admin_overview() -> dict:
                 """
             ).fetchall()
         }
+        vocabulary_test_rows = conn.execute(
+            """
+            SELECT s.user_id, u.username, s.category_key, COUNT(*) AS tests,
+                   COALESCE(SUM(s.correct), 0) AS correct,
+                   COALESCE(SUM(s.total), 0) AS questions,
+                   COALESCE(SUM(s.duration_sec), 0) AS duration_sec,
+                   MAX(s.completed_at) AS last_test_at
+            FROM vocabulary_test_sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.completed_at IS NOT NULL
+            GROUP BY s.user_id, s.category_key
+            ORDER BY u.username, s.category_key
+            """
+        ).fetchall()
+        vocabulary_test_daily_rows = conn.execute(
+            """
+            SELECT substr(completed_at, 1, 10) AS day, category_key,
+                   COUNT(*) AS tests, SUM(correct) AS correct, SUM(total) AS questions,
+                   COALESCE(SUM(duration_sec), 0) AS duration_sec
+            FROM vocabulary_test_sessions
+            WHERE completed_at >= ? AND completed_at IS NOT NULL
+            GROUP BY day, category_key
+            ORDER BY day, category_key
+            """,
+            (days[0],),
+        ).fetchall()
 
         events_by_user = {
             r["user_id"]: dict(r)
@@ -1535,6 +1843,11 @@ def _collect_admin_overview() -> dict:
         ).fetchall()
 
     users_out = []
+    vocabulary_test_by_user = {}
+    for row in vocabulary_test_rows:
+        stats = vocabulary_test_by_user.setdefault(row["user_id"], {"tests": 0, "duration_sec": 0.0})
+        stats["tests"] += int(row["tests"] or 0)
+        stats["duration_sec"] += float(row["duration_sec"] or 0)
     active_24h = 0
     active_7d = 0
     for u in user_rows:
@@ -1547,6 +1860,7 @@ def _collect_admin_overview() -> dict:
         ts_stat = tutor_sess_by_user.get(uid, {})
         er_stat = err_by_user.get(uid, {})
         vb_stat = vocab_by_user.get(uid, {})
+        test_stat = vocabulary_test_by_user.get(uid, {})
         ev_stat = events_by_user.get(uid, {})
         pron_c = int(ev_stat.get("pron_checks") or 0)
         pron_p = int(ev_stat.get("pron_passed") or 0)
@@ -1568,6 +1882,8 @@ def _collect_admin_overview() -> dict:
                 "errors_reviews": int(er_stat.get("reviews") or 0),
                 "vocab_checks": int(vb_stat.get("checks") or 0),
                 "vocab_avg_mastery": round(float(vb_stat.get("avg_mastery") or 0), 1),
+                "vocabulary_tests": int(test_stat.get("tests") or 0),
+                "vocabulary_test_minutes": round(float(test_stat.get("duration_sec") or 0) / 60.0, 1),
                 "pron_checks": pron_c,
                 "pron_pass_rate": round((pron_p / pron_c) * 100.0, 1) if pron_c else 0.0,
                 "total_events": int(ev_stat.get("total") or 0),
@@ -1724,6 +2040,68 @@ def _collect_admin_overview() -> dict:
         }
         for r in practice_rows
     ]
+    vocabulary_test_by_category = {
+        row["id"]: {"tests": 0, "questions": 0, "correct": 0, "duration_sec": 0.0, "learners": set()}
+        for row in VOCAB_TEST_CATALOG
+    }
+    vocabulary_test_user_categories = []
+    for row in vocabulary_test_rows:
+        questions = int(row["questions"] or 0)
+        correct = int(row["correct"] or 0)
+        accuracy = round(correct / questions * 100, 1) if questions else 0.0
+        category_stats = vocabulary_test_by_category.setdefault(
+            row["category_key"],
+            {"tests": 0, "questions": 0, "correct": 0, "duration_sec": 0.0, "learners": set()},
+        )
+        category_stats["tests"] += int(row["tests"] or 0)
+        category_stats["questions"] += questions
+        category_stats["correct"] += correct
+        category_stats["duration_sec"] += float(row["duration_sec"] or 0)
+        category_stats["learners"].add(row["user_id"])
+        vocabulary_test_user_categories.append(
+            {
+                "username": row["username"],
+                "category_key": row["category_key"],
+                "category": _vocab_test_category(row["category_key"])["title"],
+                "tests": int(row["tests"] or 0),
+                "questions_answered": questions,
+                "accuracy": accuracy,
+                "level": _vocab_test_level(accuracy) if questions else 0,
+                "time_spent_sec": round(float(row["duration_sec"] or 0), 1),
+                "last_test_at": row["last_test_at"],
+            }
+        )
+    vocabulary_test_categories = []
+    for category in VOCAB_TEST_CATALOG:
+        stats = vocabulary_test_by_category[category["id"]]
+        questions = stats["questions"]
+        accuracy = round(stats["correct"] / questions * 100, 1) if questions else 0.0
+        vocabulary_test_categories.append(
+            {
+                "category_key": category["id"],
+                "category": category["title"],
+                "learners": len(stats["learners"]),
+                "tests": stats["tests"],
+                "questions_answered": questions,
+                "accuracy": accuracy,
+                "level": _vocab_test_level(accuracy) if questions else 0,
+                "level": _vocab_test_level(accuracy) if questions else 0,
+                "time_spent_sec": round(stats["duration_sec"], 1),
+            }
+        )
+    vocabulary_test_daily_progress = [
+        {
+            "date": row["day"],
+            "category_key": row["category_key"],
+            "category": _vocab_test_category(row["category_key"])["title"],
+            "tests": int(row["tests"] or 0),
+            "accuracy": round(int(row["correct"] or 0) / int(row["questions"] or 1) * 100, 1),
+            "correct_answers": int(row["correct"] or 0),
+            "questions_answered": int(row["questions"] or 0),
+            "time_spent_sec": round(float(row["duration_sec"] or 0), 1),
+        }
+        for row in vocabulary_test_daily_rows
+    ]
 
     pron_total = int(totals_row["pron_total"] or 0)
     pron_passed = int(totals_row["pron_passed"] or 0)
@@ -1751,6 +2129,10 @@ def _collect_admin_overview() -> dict:
             "total_error_reviews": int(totals_row["total_error_reviews"] or 0),
             "total_vocab_checks": int(totals_row["total_vocab_checks"] or 0),
             "avg_vocab_mastery": round(float(totals_row["avg_vocab_mastery"] or 0), 1),
+            "total_vocabulary_tests": sum(category["tests"] for category in vocabulary_test_categories),
+            "total_vocabulary_test_minutes": round(
+                sum(category["time_spent_sec"] for category in vocabulary_test_categories) / 60.0, 1
+            ),
             "total_pronunciation_checks": pron_total,
             "pronunciation_pass_rate": round((pron_passed / pron_total) * 100.0, 1) if pron_total else 0.0,
             "total_usage_events": int(totals_row["total_events"] or 0),
@@ -1788,6 +2170,9 @@ def _collect_admin_overview() -> dict:
             }
             for r in vocab_mod_rows
         ],
+        "vocabulary_test_categories": vocabulary_test_categories,
+        "vocabulary_test_user_categories": vocabulary_test_user_categories,
+        "vocabulary_test_daily_progress": vocabulary_test_daily_progress,
         "learning_languages": learning_languages,
         "daily_language_progress": daily_language_progress,
         "level_breakdown": level_breakdown,
@@ -2016,7 +2401,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v10";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v12";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2136,6 +2521,15 @@ PWA_HTML = """<!doctype html>
     .live-corrections[open] > summary { margin-bottom:12px; }
     .transcript-details { margin-top:18px; }
     .admin-summary { margin-top:8px; }
+    .vocab-test-category-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .vocab-test-category { display:flex; align-items:flex-start; gap:10px; padding:12px; background:#0f172a; border:1px solid #334155; border-radius:12px; }
+    .vocab-test-category input { width:18px; height:18px; margin:2px 0 0; flex:none; }
+    .vocab-test-question-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .vocab-test-question { padding:12px; background:#0f172a; border:1px solid #334155; border-radius:12px; }
+    .vocab-test-prompt { min-height:130px; display:flex; flex-direction:column; justify-content:center; gap:12px; }
+    .vocab-test-voice-controls { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+    .test-result-good { border-color:#166534; }
+    .test-result-bad { border-color:#991b1b; }
     .desktop-notice { display:none; align-items:center; gap:20px; max-width:620px; min-height:220px; margin:12vh auto 0; padding:28px; }
     .desktop-notice-icon { display:grid; place-items:center; flex:none; width:72px; height:72px; border:1px solid rgba(125,211,252,.35); border-radius:20px; color:#7dd3fc; background:linear-gradient(145deg,rgba(56,189,248,.18),rgba(99,102,241,.16)); }
     .desktop-notice h2 { margin:0 0 8px; font-size:22px; }
@@ -2143,9 +2537,12 @@ PWA_HTML = """<!doctype html>
     @keyframes voice-wave { from { transform:scaleY(.5); } to { transform:scaleY(1.65); } }
     @keyframes orb-pulse { 0% { transform:scale(.92); opacity:.75; } 80%,100% { transform:scale(1.28); opacity:0; } }
     @media (max-width:900px) {
-      body { padding:16px; }
-      #authBox,#appBox { display:none !important; }
-      .desktop-notice { display:flex; min-height:calc(100vh - 32px); margin:0 auto; }
+      body { padding:12px; }
+      body.admin-mode #authBox, body.admin-mode #appBox { display:none !important; }
+      body.admin-mode .desktop-notice { display:flex; min-height:calc(100vh - 24px); margin:0 auto; }
+      .vocab-test-category-grid,.vocab-test-question-grid { grid-template-columns:1fr; }
+      #learnerVocabulary .row { align-items:stretch; }
+      #learnerVocabulary button { min-height:46px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
@@ -2181,7 +2578,7 @@ PWA_HTML = """<!doctype html>
   </div>
   <div id="authBox" class="panel" style="max-width:480px;margin:32px auto;">
     <h2 style="margin:0 0 6px;" data-i18n="English Tutor">English Tutor</h2>
-    <p class="muted" style="margin:0 0 12px;" data-i18n="Sign in to view the administrator dashboard and learning statistics.">Sign in to view the administrator dashboard and learning statistics.</p>
+    <p class="muted" style="margin:0 0 12px;" data-i18n="Sign in to open the administrator dashboard or your vocabulary test.">Sign in to open the administrator dashboard or your vocabulary test.</p>
     <form id="authForm" class="slider-grid">
       <input id="authUser" data-i18n-placeholder="Username (2+ chars)" placeholder="Username (2+ chars)" autocomplete="username" required />
       <input id="authPass" type="password" data-i18n-placeholder="Password (4+ chars)" placeholder="Password (4+ chars)" autocomplete="current-password" required />
@@ -2309,6 +2706,58 @@ PWA_HTML = """<!doctype html>
       <p class="muted" style="margin-bottom:0;" data-i18n="This account is not allowed to view the admin dashboard. Ask an administrator to add your username to admin_users.">This account is not allowed to view the admin dashboard. Ask an administrator to add your username to admin_users.</p>
     </div>
 
+    <section id="learnerVocabulary" class="hidden">
+      <div class="panel">
+        <div class="row between" style="margin-bottom:8px;">
+          <div>
+            <h1 style="font-size:24px;margin:0 0 5px;" data-i18n="Voice vocabulary test">Voice vocabulary test</h1>
+            <p class="muted" style="margin:0;" data-i18n="Listen to each Polish clue, then say the English word aloud. No typing is used. Every category test has 10 questions from different subcategories.">Listen to each Polish clue, then say the English word aloud. No typing is used. Every category test has 10 questions from different subcategories.</p>
+            <p class="muted" style="margin:5px 0 0;" data-i18n="Category level is a 1–10 estimate based on test accuracy, not a formal CEFR placement.">Category level is a 1–10 estimate based on test accuracy, not a formal CEFR placement.</p>
+          </div>
+          <span id="vocabTestBankCount" class="pill"></span>
+        </div>
+        <div class="row" style="margin:14px 0 8px;">
+          <label><input id="vocabTestSelectAll" type="checkbox" checked /> <span data-i18n="Select all categories">Select all categories</span></label>
+          <span id="vocabTestSelectionCount" class="muted"></span>
+        </div>
+        <div id="vocabTestCategories" class="vocab-test-category-grid"></div>
+        <div class="row" style="margin-top:14px;">
+          <button id="startVocabTestBtn" type="button" data-i18n="Start selected tests">Start selected tests</button>
+          <span id="vocabTestAlert" class="err-banner hidden" role="alert"></span>
+        </div>
+      </div>
+
+      <div id="vocabTestSession" class="panel hidden">
+        <div class="row between" style="margin-bottom:12px;">
+          <div>
+            <span id="vocabTestQueueLabel" class="pill"></span>
+            <h2 id="vocabTestCategoryTitle" style="margin:8px 0 0;"></h2>
+          </div>
+          <span id="vocabTestTimer" class="pill" aria-live="off">00:00</span>
+        </div>
+        <div id="vocabTestQuestions" class="vocab-test-question-grid"></div>
+        <div id="vocabTestVoiceControls" class="vocab-test-voice-controls">
+          <button id="repeatVocabPromptBtn" class="secondary" type="button" data-i18n="Hear Polish clue">Hear Polish clue</button>
+          <button id="recordVocabAnswerBtn" type="button" data-i18n="Speak answer" disabled>Speak answer</button>
+          <button id="skipVocabQuestionBtn" class="secondary" type="button" data-i18n="Skip question">Skip question</button>
+          <button id="nextVocabQuestionBtn" type="button" data-i18n="Next question" disabled>Next question</button>
+          <button id="cancelVocabTestBtn" class="secondary" type="button" data-i18n="Stop test">Stop test</button>
+        </div>
+        <p id="vocabTestVoiceStatus" class="muted" role="status" aria-live="polite"></p>
+        <div id="vocabTestResult" class="hidden" aria-live="polite"></div>
+      </div>
+
+      <details class="panel" open>
+        <summary style="font-weight:700;" data-i18n="Your category progress">Your category progress</summary>
+        <div id="vocabTestProgress" class="vocab-test-category-grid" style="margin-top:12px;"></div>
+      </details>
+      <details class="panel">
+        <summary style="font-weight:700;" data-i18n="Progress over time">Progress over time</summary>
+        <div id="vocabTestTrend" style="margin-top:10px;"></div>
+      </details>
+    </section>
+
+
     <section id="tab-admin" class="hidden">
       <div class="row between panel" style="padding:10px 14px;">
         <div class="row" style="margin:0;">
@@ -2333,6 +2782,26 @@ PWA_HTML = """<!doctype html>
           <div class="row between" style="margin-bottom:8px;"><strong data-i18n="Daily Activity (Last 30 Days)">Daily Activity (Last 30 Days)</strong><span class="muted" data-i18n="Tracked events">Tracked events</span></div>
           <div id="adminDailyChart"></div>
         </div>
+      </div>
+
+      <div class="panel">
+        <div class="row between" style="margin-bottom:8px;">
+          <strong data-i18n="Vocabulary test by category">Vocabulary test by category</strong>
+          <span class="muted" data-i18n="Estimated level, accuracy, and time">Estimated level, accuracy, and time</span>
+        </div>
+        <p class="muted" style="margin:0 0 8px;" data-i18n="Category level is a 1–10 estimate based on test accuracy, not a formal CEFR placement.">Category level is a 1–10 estimate based on test accuracy, not a formal CEFR placement.</p>
+        <div class="row between" style="margin-bottom:6px;">
+          <span class="muted" data-i18n="Progress over time">Progress over time</span>
+          <select id="adminVocabularyTestTrendFilter" aria-label="Vocabulary category trend" data-i18n-aria-label="Vocabulary category trend">
+            <option value="" data-i18n="All categories">All categories</option>
+          </select>
+        </div>
+        <div id="adminVocabularyTestTrend"></div>
+        <div class="table-wrap" id="adminVocabularyTestCategories"></div>
+        <details style="margin-top:12px;">
+          <summary class="muted" data-i18n="Learner category details">Learner category details</summary>
+          <div class="table-wrap" id="adminVocabularyTestUsers" style="margin-top:10px;"></div>
+        </details>
       </div>
 
       <div class="two-col">
@@ -2409,7 +2878,9 @@ let currentLearningLanguage = ["en", "fr", "de", "es"].includes(localStorage.get
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
-let pronIndex=0, pronAttempts=0, currentPronDrill=null, adminTimer=null, adminLastEvents=[];
+let pronIndex=0, pronAttempts=0, currentPronDrill=null, adminTimer=null, adminLastEvents=[], adminVocabularyTestDailyRows=[];
+let vocabTestQueue=[], vocabTestIndex=0, vocabTestSessionId=null, vocabTestTimer=null, vocabTestStartedAt=0;
+let vocabTestQuestions=[], vocabTestQuestionIndex=0, vocabTestAnswers={}, vocabRecognition=null, vocabSpeechUtterance=null;
 
 function tr(key, values={}) {
   let value = UI_TRANSLATIONS[currentLanguage]?.[key] ?? key;
@@ -2505,12 +2976,17 @@ function showLoggedIn(user){
   $("authMsg").classList.add("hidden");
   $("authBox").classList.add("hidden");
   $("appBox").classList.remove("hidden");
+  document.body.classList.toggle("admin-mode", !!user.is_admin);
+  document.body.classList.toggle("learner-mode", !user.is_admin);
   $("whoAmI").textContent = user.username;
   if (user.ingress_user) $("logoutBtn").classList.add("hidden");
   else $("logoutBtn").classList.remove("hidden");
-  $("adminAccessDenied").classList.toggle("hidden", user.is_admin);
+  $("adminAccessDenied").classList.add("hidden");
+  $("learnerVocabulary").classList.toggle("hidden", user.is_admin);
+  document.querySelector(".tabs").classList.add("hidden");
   $("tab-admin").classList.toggle("hidden", !user.is_admin);
   if (user.is_admin) loadAdmin();
+  else loadVocabularyTest();
 }
 
 async function checkMe(){
@@ -2798,6 +3274,398 @@ async function loadVocab(){
 
 $("regenVocabBtn").onclick = loadVocab;
 
+function formatTestDuration(seconds){
+  const total = Math.max(0, Math.floor(seconds || 0));
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function renderVocabTestProgress(progress){
+  $("vocabTestProgress").innerHTML = progress.map((item) => `
+    <div class="vocab-test-category">
+      <div style="width:100%;">
+        <div class="row between" style="margin:0 0 6px;">
+          <strong>${esc(item.title)}</strong>
+          <span class="pill">${item.level ? `L${item.level}` : esc(tr("Not started"))}</span>
+        </div>
+        <div class="muted">${item.accuracy}% ${tr("accuracy")} · ${item.questions_answered} ${tr("words tested")} · ${formatTestDuration(item.time_spent_sec)} ${tr("spent")}</div>
+        <div class="bar-bg"><div class="bar-fill" style="width:${item.accuracy}%"></div></div>
+        <div class="muted">${item.tests} ${tr("tests")} · ${esc(item.level ? tr("Vocabulary level {level}/10", {level:item.level}) : tr("Not started"))}</div>
+      </div>
+    </div>
+  `).join("");
+}
+
+function renderVocabTestTrend(history){
+  const byDate = new Map();
+  for (const item of history){
+    const stats = byDate.get(item.date) || {correct:0, questions:0, seconds:0};
+    stats.correct += item.correct_answers;
+    stats.questions += item.questions_answered;
+    stats.seconds += item.time_spent_sec;
+    byDate.set(item.date, stats);
+  }
+  const points = [...byDate.entries()].sort(([a],[b]) => a.localeCompare(b)).slice(-30);
+  if (!points.length){
+    $("vocabTestTrend").innerHTML = `<p class="muted">${esc(tr("Complete a category test to start your progress chart."))}</p>`;
+    return;
+  }
+  $("vocabTestTrend").innerHTML = `<div class="spark" role="img" aria-label="${esc(tr("Daily vocabulary accuracy for the last 30 days"))}">`
+    + points.map(([date, stats]) => {
+      const accuracy = stats.questions ? Math.round(stats.correct / stats.questions * 100) : 0;
+      const height = Math.max(3, accuracy);
+      return `<div class="spark-col" title="${esc(tr("{date}: {accuracy}% accuracy, {minutes} minutes", {date, accuracy, minutes:(stats.seconds/60).toFixed(1)}))}"><div class="spark-bar" style="height:${height}%;opacity:${stats.questions ? 1 : 0.25}"></div><div class="spark-lbl">${esc(date.slice(5))}</div></div>`;
+    }).join("")
+    + `</div><div class="muted">${esc(tr("Daily accuracy; hover a bar for accuracy and time spent."))}</div>`;
+}
+
+function updateVocabTestSelectionCount(){
+  const checks = [...$("vocabTestCategories").querySelectorAll('input[type="checkbox"]')];
+  const selected = checks.filter((check) => check.checked).length;
+  $("vocabTestSelectionCount").textContent = tr("{selected} of {total} selected", {selected, total:checks.length});
+  $("vocabTestSelectAll").checked = checks.length > 0 && selected === checks.length;
+  $("vocabTestSelectAll").indeterminate = selected > 0 && selected < checks.length;
+}
+
+async function fetchVocabularyTest(preserveSelection=true){
+  const existingChecks = $("vocabTestCategories").querySelectorAll('input[type="checkbox"]');
+  const hasExistingSelection = preserveSelection && existingChecks.length > 0;
+  const previouslySelected = hasExistingSelection
+    ? new Set([...existingChecks].filter((check) => check.checked).map((check) => check.value))
+    : null;
+  const data = await api("api/vocabulary-test/catalog");
+  $("vocabTestBankCount").textContent = tr("{words} words · {subcategories} subcategories", {
+    words:data.categories.reduce((total, category) => total + category.subcategories.reduce((sum, subcategory) => sum + subcategory.words, 0), 0),
+    subcategories:data.categories.reduce((total, category) => total + category.subcategories.length, 0),
+  });
+  $("vocabTestCategories").innerHTML = data.categories.map((category) => {
+    const progress = data.progress.find((item) => item.category_key === category.id);
+    const selected = previouslySelected ? previouslySelected.has(category.id) : true;
+    return `<label class="vocab-test-category" for="vocab_category_${esc(category.id)}">
+      <input id="vocab_category_${esc(category.id)}" type="checkbox" value="${esc(category.id)}" ${selected ? "checked" : ""} />
+      <span><strong>${esc(category.title)}</strong><span class="muted" style="display:block;margin-top:3px;">${category.subcategories.length} ${tr("subcategories")} · ${category.subcategories.reduce((sum, subcategory) => sum + subcategory.words, 0)} ${tr("words")} · ${progress?.tests || 0} ${tr("tests")}</span></span>
+    </label>`;
+  }).join("");
+  $("vocabTestCategories").onchange = updateVocabTestSelectionCount;
+  $("vocabTestSelectAll").onchange = () => {
+    $("vocabTestCategories").querySelectorAll('input[type="checkbox"]').forEach((check) => { check.checked = $("vocabTestSelectAll").checked; });
+    updateVocabTestSelectionCount();
+  };
+  updateVocabTestSelectionCount();
+  renderVocabTestProgress(data.progress);
+  renderVocabTestTrend(data.history);
+}
+
+function showVocabTestAlert(message){
+  const alert = $("vocabTestAlert");
+  alert.textContent = message || "";
+  alert.classList.toggle("hidden", !message);
+}
+
+function vocabRecognitionConstructor(){
+  return window.SpeechRecognition || window.webkitSpeechRecognition;
+}
+
+function vocabVoiceSupportError(){
+  if (!window.isSecureContext) return tr("Spoken vocabulary tests require HTTPS or localhost.");
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return tr("This browser does not support spoken clues.");
+  if (!vocabRecognitionConstructor()) return tr("This browser does not support speech recognition. Use a recent version of Chrome or Edge.");
+  return "";
+}
+
+function vocabVoiceLocale(language){
+  return {en:"en-US", fr:"fr-FR", de:"de-DE", es:"es-ES"}[language] || "en-US";
+}
+
+function speakVocabText(text, language, onend=()=>{}){
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance){
+    showVocabTestAlert(tr("This browser does not support spoken clues."));
+    return false;
+  }
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = language;
+  utterance.voice = window.speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith(language.toLowerCase())) || null;
+  utterance.onend = () => {
+    if (vocabSpeechUtterance === utterance) vocabSpeechUtterance = null;
+    onend();
+  };
+  utterance.onerror = (event) => {
+    if (vocabSpeechUtterance === utterance) vocabSpeechUtterance = null;
+    showVocabTestAlert(tr("Speech playback failed. Check your device audio and try again."));
+    $("vocabTestVoiceStatus").textContent = tr("Speech playback failed. Check your device audio and try again.");
+    console.warn("Vocabulary speech playback failed:", event.error);
+  };
+  vocabSpeechUtterance = utterance;
+  window.speechSynthesis.speak(utterance);
+  return true;
+}
+
+function stopVocabTestAudio(){
+  if (vocabRecognition){
+    const recognition = vocabRecognition;
+    vocabRecognition = null;
+    recognition.onstart = null;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+    try {
+      recognition.abort();
+    } catch (error) {
+      console.warn("Vocabulary speech recognition could not be stopped:", error);
+    }
+  }
+  if (vocabSpeechUtterance){
+    vocabSpeechUtterance.onend = null;
+    vocabSpeechUtterance.onerror = null;
+    vocabSpeechUtterance = null;
+  }
+  window.speechSynthesis?.cancel();
+}
+
+function speakVocabPrompt(){
+  const question = vocabTestQuestions[vocabTestQuestionIndex];
+  if (!question) return;
+  stopVocabTestAudio();
+  $("repeatVocabPromptBtn").disabled = true;
+  $("recordVocabAnswerBtn").disabled = true;
+  $("vocabTestVoiceStatus").textContent = tr("Speaking the Polish clue...");
+  if (!speakVocabText(question.hint, "pl-PL", () => {
+    $("repeatVocabPromptBtn").disabled = false;
+    $("recordVocabAnswerBtn").disabled = false;
+    $("vocabTestVoiceStatus").textContent = tr("Now say the English word aloud.");
+  })){
+    $("repeatVocabPromptBtn").disabled = false;
+  }
+}
+
+function renderVocabTestQuestion(){
+  const question = vocabTestQuestions[vocabTestQuestionIndex];
+  $("vocabTestQuestions").innerHTML = `<div class="vocab-test-question vocab-test-prompt">
+    <span class="pill">${esc(tr("Question {current} of {total}", {current:vocabTestQuestionIndex+1, total:vocabTestQuestions.length}))}</span>
+    <strong>${esc(question.subcategory)}</strong>
+    <span class="muted">${esc(tr("Listen to the Polish clue and say the English word aloud. Your answer will not be shown as text."))}</span>
+  </div>`;
+  $("repeatVocabPromptBtn").disabled = false;
+  $("recordVocabAnswerBtn").disabled = true;
+  $("skipVocabQuestionBtn").classList.remove("hidden");
+  $("nextVocabQuestionBtn").disabled = true;
+  $("nextVocabQuestionBtn").textContent = tr(vocabTestQuestionIndex + 1 === vocabTestQuestions.length ? "Finish category" : "Next question");
+  $("vocabTestVoiceStatus").classList.remove("hidden");
+  $("vocabTestVoiceStatus").textContent = tr("Press Hear Polish clue to begin.");
+}
+
+async function submitCurrentVocabTest(){
+  if (!vocabTestSessionId) return;
+  const answers = Object.fromEntries(vocabTestQuestions.map((question) => [question.id, vocabTestAnswers[question.id] || ""]));
+  $("nextVocabQuestionBtn").disabled = true;
+  $("recordVocabAnswerBtn").disabled = true;
+  $("skipVocabQuestionBtn").disabled = true;
+  try {
+    const result = await api("api/vocabulary-test/finish", {
+      method:"POST",
+      body:JSON.stringify({session_id:vocabTestSessionId, answers}),
+    });
+    vocabTestSessionId = null;
+    clearInterval(vocabTestTimer);
+    $("vocabTestQuestions").innerHTML = "";
+    $("vocabTestVoiceControls").classList.add("hidden");
+    $("vocabTestVoiceStatus").classList.add("hidden");
+    $("vocabTestResult").classList.remove("hidden");
+    $("vocabTestResult").innerHTML = `<div class="panel">
+      <strong>${esc(tr("{correct} of {total} correct · {accuracy}%", {correct:result.correct, total:result.total, accuracy:result.accuracy}))}</strong>
+      <span class="pill">${esc(tr("Vocabulary level {level}/10", {level:result.level}))}</span>
+      <span class="pill">${formatTestDuration(result.duration_sec)} ${tr("spent")}</span>
+      <p class="muted">${esc(tr("Listen to your score and missed words."))}</p>
+      <button id="hearVocabTestResultsBtn" type="button">${esc(tr("Hear results"))}</button>
+      <button id="continueVocabTestBtn" type="button" style="margin-left:8px;">${esc(tr(vocabTestIndex + 1 < vocabTestQueue.length ? "Next category" : "Finish tests"))}</button>
+    </div>`;
+    $("hearVocabTestResultsBtn").onclick = () => speakVocabTestResult(result);
+    $("continueVocabTestBtn").onclick = () => {
+      stopVocabTestAudio();
+      vocabTestIndex += 1;
+      startNextVocabTest();
+    };
+    await loadVocabularyTest(true);
+  } catch (error) {
+    showVocabTestAlert(error.message);
+    $("nextVocabQuestionBtn").disabled = false;
+  } finally {
+    $("skipVocabQuestionBtn").disabled = false;
+  }
+}
+
+function speakVocabTestResult(result){
+  stopVocabTestAudio();
+  const queue = [{
+    text:tr("{correct} of {total} correct · {accuracy}%", {correct:result.correct, total:result.total, accuracy:result.accuracy})
+      + `. ${tr("Vocabulary level {level}/10", {level:result.level})}. ${formatTestDuration(result.duration_sec)} ${tr("spent")}.`,
+    language:vocabVoiceLocale(currentLanguage),
+  }];
+  for (const item of result.results.filter((answer) => !answer.correct)){
+    queue.push({text:item.hint, language:"pl-PL"}, {text:item.answer, language:"en-US"});
+  }
+  const playNext = () => {
+    const item = queue.shift();
+    if (item) speakVocabText(item.text, item.language, playNext);
+    else $("vocabTestVoiceStatus").textContent = tr("Results finished.");
+  };
+  $("vocabTestVoiceStatus").classList.remove("hidden");
+  $("vocabTestVoiceStatus").textContent = tr("Speaking your results...");
+  playNext();
+}
+
+function startVocabAnswerRecognition(){
+  const question = vocabTestQuestions[vocabTestQuestionIndex];
+  const Recognition = vocabRecognitionConstructor();
+  if (!question || !Recognition) {
+    showVocabTestAlert(vocabVoiceSupportError() || tr("Speech recognition is not available."));
+    return;
+  }
+  stopVocabTestAudio();
+  const recognition = new Recognition();
+  let captured = false;
+  recognition.lang = "en-US";
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  recognition.onstart = () => {
+    $("recordVocabAnswerBtn").disabled = true;
+    $("repeatVocabPromptBtn").disabled = true;
+    $("skipVocabQuestionBtn").disabled = true;
+    $("nextVocabQuestionBtn").disabled = true;
+    $("vocabTestVoiceStatus").textContent = tr("Listening. Say the English word now.");
+  };
+  recognition.onresult = (event) => {
+    const transcript = [...event.results].filter((item) => item.isFinal).map((item) => item[0]?.transcript || "").join(" ").trim();
+    if (!transcript) return;
+    captured = true;
+    vocabTestAnswers[question.id] = transcript;
+    $("nextVocabQuestionBtn").disabled = false;
+    $("skipVocabQuestionBtn").classList.add("hidden");
+    $("vocabTestVoiceStatus").textContent = tr("Answer recorded. Speak again to replace it, or continue.");
+  };
+  recognition.onerror = (event) => {
+    if (event.error === "aborted") return;
+    const message = event.error === "not-allowed" || event.error === "service-not-allowed"
+      ? tr("Microphone access was denied. Allow microphone access and try again.")
+      : tr("Speech was not recognized. Please try again.");
+    showVocabTestAlert(message);
+    $("vocabTestVoiceStatus").textContent = message;
+  };
+  recognition.onend = () => {
+    if (vocabRecognition === recognition) vocabRecognition = null;
+    $("recordVocabAnswerBtn").disabled = false;
+    $("repeatVocabPromptBtn").disabled = false;
+    $("skipVocabQuestionBtn").disabled = false;
+    $("nextVocabQuestionBtn").disabled = !Object.prototype.hasOwnProperty.call(vocabTestAnswers, question.id);
+    if (!captured && Object.prototype.hasOwnProperty.call(vocabTestAnswers, question.id)){
+      $("vocabTestVoiceStatus").textContent = tr("No new speech captured. Your previous answer is still saved.");
+    } else if (!captured){
+      $("vocabTestVoiceStatus").textContent = tr("No speech captured. Speak again or skip this question.");
+    }
+  };
+  vocabRecognition = recognition;
+  try {
+    recognition.start();
+  } catch (error) {
+    vocabRecognition = null;
+    $("recordVocabAnswerBtn").disabled = false;
+    $("repeatVocabPromptBtn").disabled = false;
+    $("skipVocabQuestionBtn").disabled = false;
+    showVocabTestAlert(tr("Speech recognition could not start. Check microphone permissions and try again."));
+    console.warn("Vocabulary speech recognition could not start:", error);
+  }
+}
+
+async function startNextVocabTest(){
+  if (vocabTestIndex >= vocabTestQueue.length){
+    $("vocabTestSession").classList.add("hidden");
+    $("startVocabTestBtn").disabled = false;
+    await loadVocabularyTest();
+    return;
+  }
+  const categoryKey = vocabTestQueue[vocabTestIndex];
+  try {
+    const session = await api("api/vocabulary-test/start", {
+      method:"POST",
+      body:JSON.stringify({category_key:categoryKey}),
+    });
+    vocabTestSessionId = session.session_id;
+    vocabTestQuestions = session.questions;
+    vocabTestQuestionIndex = 0;
+    vocabTestAnswers = {};
+    vocabTestStartedAt = Date.now();
+    $("vocabTestCategoryTitle").textContent = session.category_title;
+    $("vocabTestQueueLabel").textContent = tr("Category {current} of {total}", {current:vocabTestIndex+1, total:vocabTestQueue.length});
+    $("vocabTestVoiceControls").classList.remove("hidden");
+    $("vocabTestVoiceStatus").classList.remove("hidden");
+    $("vocabTestResult").classList.add("hidden");
+    $("vocabTestSession").classList.remove("hidden");
+    $("startVocabTestBtn").disabled = true;
+    showVocabTestAlert("");
+    renderVocabTestQuestion();
+    if (vocabTestTimer) clearInterval(vocabTestTimer);
+    const updateTimer = () => { $("vocabTestTimer").textContent = formatTestDuration((Date.now() - vocabTestStartedAt) / 1000); };
+    updateTimer();
+    vocabTestTimer = setInterval(updateTimer, 1000);
+    $("vocabTestSession").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+  } catch (error) {
+    showVocabTestAlert(error.message);
+    $("startVocabTestBtn").disabled = false;
+  }
+}
+
+async function loadVocabularyTest(){
+  try {
+    await fetchVocabularyTest(true);
+  } catch (error) {
+    showVocabTestAlert(error.message);
+  }
+}
+
+$("startVocabTestBtn").onclick = () => {
+  showVocabTestAlert("");
+  const supportError = vocabVoiceSupportError();
+  if (supportError){
+    showVocabTestAlert(supportError);
+    return;
+  }
+  vocabTestQueue = [...$("vocabTestCategories").querySelectorAll('input[type="checkbox"]:checked')].map((check) => check.value);
+  if (!vocabTestQueue.length){
+    showVocabTestAlert(tr("Choose at least one category."));
+    return;
+  }
+  vocabTestIndex = 0;
+  startNextVocabTest();
+};
+
+$("repeatVocabPromptBtn").onclick = speakVocabPrompt;
+$("recordVocabAnswerBtn").onclick = startVocabAnswerRecognition;
+$("skipVocabQuestionBtn").onclick = () => {
+  const question = vocabTestQuestions[vocabTestQuestionIndex];
+  if (!question) return;
+  vocabTestAnswers[question.id] = "";
+  $("skipVocabQuestionBtn").classList.add("hidden");
+  $("nextVocabQuestionBtn").disabled = false;
+  $("vocabTestVoiceStatus").textContent = tr("Question skipped.");
+};
+$("nextVocabQuestionBtn").onclick = () => {
+  if ($("nextVocabQuestionBtn").disabled) return;
+  stopVocabTestAudio();
+  if (vocabTestQuestionIndex + 1 < vocabTestQuestions.length){
+    vocabTestQuestionIndex += 1;
+    renderVocabTestQuestion();
+  } else {
+    submitCurrentVocabTest();
+  }
+};
+$("cancelVocabTestBtn").onclick = () => {
+  stopVocabTestAudio();
+  vocabTestSessionId = null;
+  clearInterval(vocabTestTimer);
+  $("vocabTestSession").classList.add("hidden");
+  $("startVocabTestBtn").disabled = false;
+};
+
 window.checkVocab = async (module_key, word_id) => {
   const input = $(`chk_${word_id}`);
   const attempt = (input?.value || "").trim();
@@ -2910,6 +3778,27 @@ function renderAdminSkillTrend(points){
   return `<div class="trend-legend">${legend}</div>${svg}`;
 }
 
+function renderAdminVocabularyTestTrend(rows, categoryKey=""){
+  const byDate = new Map();
+  for (const row of rows.filter((item) => !categoryKey || item.category_key === categoryKey)){
+    const stats = byDate.get(row.date) || {correct:0, questions:0, tests:0, seconds:0};
+    stats.correct += row.correct_answers;
+    stats.questions += row.questions_answered;
+    stats.tests += row.tests;
+    stats.seconds += row.time_spent_sec;
+    byDate.set(row.date, stats);
+  }
+  const points = [...byDate.entries()].sort(([a],[b]) => a.localeCompare(b)).slice(-30);
+  if (!points.length) return `<p class="muted">${esc(tr("No category tests completed yet."))}</p>`;
+  return `<div class="spark" role="img" aria-label="${esc(tr("Daily vocabulary accuracy for the last 30 days"))}">`
+    + points.map(([date, stats]) => {
+      const accuracy = stats.questions ? Math.round(stats.correct / stats.questions * 100) : 0;
+      const height = Math.max(3, accuracy);
+      return `<div class="spark-col" title="${esc(tr("{date}: {accuracy}% accuracy, {tests} tests, {minutes} minutes", {date, accuracy, tests:stats.tests, minutes:(stats.seconds/60).toFixed(1)}))}"><div class="spark-bar" style="height:${height}%"></div><div class="spark-lbl">${esc(date.slice(5))}</div></div>`;
+    }).join("")
+    + `</div><div class="muted">${esc(tr("Daily accuracy; hover a bar for test count and time spent."))}</div>`;
+}
+
 function renderAdminSpeakingTrend(points){
   const width = 720, height = 110, top = 6, bottom = 22;
   const maxMinutes = Math.max(1, ...points.map((point) => point.speaking_minutes));
@@ -2975,6 +3864,7 @@ async function loadAdmin(){
       [tr("Voice Sessions"), s.total_voice_sessions, tr("{minutes} min total · avg {duration}", {minutes:s.total_voice_minutes, duration:fmtDur(s.avg_voice_session_sec)})],
       [tr("Error Logs"), s.total_errors, tr("{mastered} mastered · {due} due · {reviews} reviews", {mastered:s.mastered_errors, due:s.unmastered_errors, reviews:s.total_error_reviews})],
       [tr("Vocab Checks"), s.total_vocab_checks, tr("Avg mastery {percent}%", {percent:s.avg_vocab_mastery})],
+      [tr("Vocabulary Tests"), s.total_vocabulary_tests, tr("{minutes} min total", {minutes:s.total_vocabulary_test_minutes})],
       [tr("Pronunciation"), s.total_pronunciation_checks, tr("Pass rate {percent}%", {percent:s.pronunciation_pass_rate})],
       [tr("Tracked Events"), s.total_usage_events, tr("{today} last 24h · {week} last 7d", {today:s.events_24h, week:s.events_7d})],
     ].map(([lbl, val, sub]) => `<div class="kpi"><div class="kpi-lbl">${esc(lbl)}</div><div class="kpi-val">${esc(val)}</div><div class="kpi-sub">${esc(sub)}</div></div>`).join("");
@@ -3017,12 +3907,49 @@ async function loadAdmin(){
           </div>`).join("")
       : `<p class="muted" style="margin:0;">${esc(tr("No vocabulary checks recorded yet."))}</p>`;
 
+    const selectedTestCategory = $("adminVocabularyTestTrendFilter").value;
+    adminVocabularyTestDailyRows = d.vocabulary_test_daily_progress || [];
+    $("adminVocabularyTestTrendFilter").innerHTML = `<option value="">${esc(tr("All categories"))}</option>`
+      + d.vocabulary_test_categories.map((category) => `<option value="${esc(category.category_key)}">${esc(category.category)}</option>`).join("");
+    $("adminVocabularyTestTrendFilter").value = selectedTestCategory;
+    $("adminVocabularyTestTrend").innerHTML = renderAdminVocabularyTestTrend(
+      adminVocabularyTestDailyRows,
+      selectedTestCategory,
+    );
+    $("adminVocabularyTestCategories").innerHTML = d.vocabulary_test_categories.length
+      ? `<table><thead><tr><th>${tr("Category")}</th><th>${tr("Learners")}</th><th>${tr("Tests")}</th><th>${tr("Words tested")}</th><th>${tr("Accuracy")}</th><th>${tr("Estimated level")}</th><th>${tr("Time spent")}</th></tr></thead><tbody>`
+        + d.vocabulary_test_categories.map((category) => `<tr>
+            <td><strong>${esc(category.category)}</strong></td>
+            <td>${category.learners}</td>
+            <td>${category.tests}</td>
+            <td>${category.questions_answered}</td>
+            <td>${category.tests ? `${category.accuracy}%` : "—"}</td>
+            <td>${category.level ? `L${category.level}` : "—"}</td>
+            <td>${fmtDur(category.time_spent_sec)}</td>
+          </tr>`).join("")
+        + `</tbody></table>`
+      : `<p class="muted">${esc(tr("No category tests completed yet."))}</p>`;
+    $("adminVocabularyTestUsers").innerHTML = d.vocabulary_test_user_categories.length
+      ? `<table><thead><tr><th>${tr("User")}</th><th>${tr("Category")}</th><th>${tr("Tests")}</th><th>${tr("Words tested")}</th><th>${tr("Accuracy")}</th><th>${tr("Estimated level")}</th><th>${tr("Time spent")}</th><th>${tr("Last test")}</th></tr></thead><tbody>`
+        + d.vocabulary_test_user_categories.map((item) => `<tr>
+            <td>${esc(item.username)}</td>
+            <td>${esc(item.category)}</td>
+            <td>${item.tests}</td>
+            <td>${item.questions_answered}</td>
+            <td>${item.accuracy}%</td>
+            <td>L${item.level}</td>
+            <td>${fmtDur(item.time_spent_sec)}</td>
+            <td class="muted">${fmtTime(item.last_test_at)}</td>
+          </tr>`).join("")
+        + `</tbody></table>`
+      : `<p class="muted">${esc(tr("No category tests completed yet."))}</p>`;
+
     renderAdminLanguageTable(d.learning_languages || []);
     renderAdminLearningProgress(d.daily_language_progress || []);
 
     $("adminUserCount").textContent = tr("{count} total", {count:d.users.length});
     $("adminUsersTable").innerHTML = d.users.length
-      ? `<table><thead><tr><th>${tr("User")}</th><th>${tr("Role")}</th><th>${tr("Sessions")}</th><th>${tr("Voice")}</th><th>${tr("Drills")}</th><th>${tr("Errors (M/T)")}</th><th>${tr("Reviews")}</th><th>${tr("Vocab Checks")}</th><th>${tr("Vocab Avg")}</th><th>${tr("Pron Pass")}</th><th>${tr("Events")}</th><th>${tr("Last Seen")}</th></tr></thead><tbody>`
+      ? `<table><thead><tr><th>${tr("User")}</th><th>${tr("Role")}</th><th>${tr("Sessions")}</th><th>${tr("Voice")}</th><th>${tr("Drills")}</th><th>${tr("Errors (M/T)")}</th><th>${tr("Reviews")}</th><th>${tr("Vocab Checks")}</th><th>${tr("Vocab Avg")}</th><th>${tr("Vocabulary Tests")}</th><th>${tr("Test time")}</th><th>${tr("Pron Pass")}</th><th>${tr("Events")}</th><th>${tr("Last Seen")}</th></tr></thead><tbody>`
         + d.users.map((u) => `<tr>
             <td><strong>${esc(u.username)}</strong></td>
             <td><span class="pill ${u.is_admin ? "badge-admin" : ""}">${tr(u.is_admin ? "Admin" : "User")}</span></td>
@@ -3033,6 +3960,8 @@ async function loadAdmin(){
             <td>${u.errors_reviews}</td>
             <td>${u.vocab_checks}</td>
             <td>${u.vocab_avg_mastery}%</td>
+            <td>${u.vocabulary_tests}</td>
+            <td>${u.vocabulary_test_minutes}m</td>
             <td>${u.pron_checks ? `${u.pron_pass_rate}% (${u.pron_checks})` : "—"}</td>
             <td>${u.total_events}</td>
             <td class="muted">${fmtTime(u.last_seen_at || u.created_at)}</td>
@@ -3074,6 +4003,12 @@ async function loadAdmin(){
 
 $("refreshAdminBtn").onclick = loadAdmin;
 $("adminEvtFilter").oninput = renderAdminEventsTable;
+$("adminVocabularyTestTrendFilter").onchange = () => {
+  $("adminVocabularyTestTrend").innerHTML = renderAdminVocabularyTestTrend(
+    adminVocabularyTestDailyRows,
+    $("adminVocabularyTestTrendFilter").value,
+  );
+};
 $("adminAutoRefresh").onchange = () => {
   if (adminTimer) { clearInterval(adminTimer); adminTimer = null; }
   if ($("adminAutoRefresh").checked) adminTimer = setInterval(loadAdmin, 30000);
