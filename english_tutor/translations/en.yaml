@@ -1,0 +1,21 @@
+configuration:
+  gemini_api_key:
+    name: Gemini API Key
+    description: API key for Gemini Live voice sessions and AI grading.
+  gemini_live_model:
+    name: Gemini Live Model
+    description: Model ID used for real-time audio tutoring sessions.
+  gemini_check_model:
+    name: Gemini Check Model
+    description: Model ID used for vocabulary and pronunciation grading checks.
+  trust_ingress_user:
+    name: Trust Home Assistant Ingress User
+    description: >-
+      Automatically sign in users accessing through the Home Assistant sidebar
+      (Ingress) using their Home Assistant username. Direct LAN and external
+      reverse proxy connections still require username/password login.
+  log_level:
+    name: Log Level
+    description: Uvicorn HTTP and WebSocket logging verbosity.
+network:
+  8099/tcp: Web UI for direct LAN or reverse proxy access (clear to use Ingress only).

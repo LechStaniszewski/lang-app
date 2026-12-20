@@ -15,23 +15,29 @@ from urllib import error as urlerror
 from urllib import request as urlrequest
 
 from dotenv import load_dotenv
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 import websockets
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 app = FastAPI()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "models/gemini-live-1")
-GEMINI_CHECK_MODEL = os.getenv("GEMINI_CHECK_MODEL", "gemini-2.5-flash")
+GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
+GEMINI_LIVE_MODEL = (os.getenv("GEMINI_LIVE_MODEL") or "models/gemini-live-1").strip()
+GEMINI_CHECK_MODEL = (os.getenv("GEMINI_CHECK_MODEL") or "gemini-2.5-flash").strip()
 GEMINI_LIVE_URL = (
     "wss://generativelanguage.googleapis.com/ws/"
     "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
+TRUST_INGRESS_USER = os.getenv("TRUST_INGRESS_USER", "false").strip().lower() in ("1", "true", "yes", "on")
+INGRESS_TRUSTED_IPS = {
+    ip.strip()
+    for ip in os.getenv("INGRESS_TRUSTED_IPS", "172.30.32.2").split(",")
+    if ip.strip()
+}
 SESSION_COOKIE = "tutor_session"
 SESSION_TTL_DAYS = 30
 
@@ -238,6 +244,7 @@ def get_db() -> sqlite3.Connection:
 
 
 def init_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with get_db() as conn:
         conn.executescript(
             """
@@ -334,7 +341,47 @@ def get_user_by_token(token: Optional[str]) -> Optional[dict]:
         return {"id": row["id"], "username": row["username"]}
 
 
-def require_user(session_token: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+def is_secure_request(request: Request) -> bool:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "")
+    if forwarded_proto:
+        first_proto = forwarded_proto.split(",")[0].strip().lower()
+        return first_proto == "https"
+    return request.url.scheme == "https"
+
+
+def get_or_create_ingress_user(username: str) -> dict:
+    clean_name = re.sub(r"[^a-z0-9._-]", "_", username.strip().lower()).strip("_")[:40]
+    if len(clean_name) < 2:
+        clean_name = "ha_user"
+    with get_db() as conn:
+        row = conn.execute("SELECT id, username FROM users WHERE username = ?", (clean_name,)).fetchone()
+        if row:
+            return {"id": row["id"], "username": row["username"], "ingress_user": True}
+        random_pw_hash = hash_password(secrets.token_urlsafe(32))
+        cur = conn.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+            (clean_name, random_pw_hash, iso_now()),
+        )
+        return {"id": int(cur.lastrowid), "username": clean_name, "ingress_user": True}
+
+
+def get_trusted_ingress_user(headers, client_host: Optional[str]) -> Optional[dict]:
+    if not TRUST_INGRESS_USER or not client_host or client_host not in INGRESS_TRUSTED_IPS:
+        return None
+    remote_user = (headers.get("x-remote-user-name") or headers.get("x-remote-user") or "").strip()
+    if not remote_user:
+        return None
+    return get_or_create_ingress_user(remote_user)
+
+
+def require_user(
+    request: Request,
+    session_token: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE),
+) -> dict:
+    client_host = request.client.host if request.client else None
+    ingress_user = get_trusted_ingress_user(request.headers, client_host)
+    if ingress_user:
+        return ingress_user
     user = get_user_by_token(session_token)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -362,7 +409,7 @@ class PronunciationCheckPayload(BaseModel):
     pass_threshold: int = Field(default=90, ge=70, le=100)
 
 
-def set_session_cookie(response: Response, user_id: int) -> None:
+def set_session_cookie(response: Response, user_id: int, secure: bool = False) -> None:
     token = secrets.token_urlsafe(32)
     expires = now_utc() + timedelta(days=SESSION_TTL_DAYS)
     with get_db() as conn:
@@ -375,13 +422,14 @@ def set_session_cookie(response: Response, user_id: int) -> None:
         value=token,
         httponly=True,
         samesite="lax",
+        secure=secure,
         max_age=SESSION_TTL_DAYS * 86400,
         path="/",
     )
 
 
 @app.post("/api/auth/register")
-def register(payload: AuthPayload, response: Response) -> dict:
+def register(payload: AuthPayload, request: Request, response: Response) -> dict:
     username = payload.username.strip().lower()
     if len(username) < 2:
         raise HTTPException(status_code=400, detail="Username must be at least 2 characters.")
@@ -394,12 +442,12 @@ def register(payload: AuthPayload, response: Response) -> dict:
             (username, hash_password(payload.password), iso_now()),
         )
         user_id = cur.lastrowid
-    set_session_cookie(response, user_id)
+    set_session_cookie(response, user_id, secure=is_secure_request(request))
     return {"id": user_id, "username": username}
 
 
 @app.post("/api/auth/login")
-def login(payload: AuthPayload, response: Response) -> dict:
+def login(payload: AuthPayload, request: Request, response: Response) -> dict:
     username = payload.username.strip().lower()
     with get_db() as conn:
         row = conn.execute(
@@ -408,25 +456,31 @@ def login(payload: AuthPayload, response: Response) -> dict:
         ).fetchone()
         if not row or not verify_password(payload.password, row["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid username or password.")
-    set_session_cookie(response, row["id"])
+    set_session_cookie(response, row["id"], secure=is_secure_request(request))
     return {"id": row["id"], "username": row["username"]}
 
 
 @app.post("/api/auth/logout")
 def logout(
+    request: Request,
     response: Response,
     session_token: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE),
 ) -> dict:
     if session_token:
         with get_db() as conn:
             conn.execute("DELETE FROM sessions WHERE token = ?", (session_token,))
-    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=is_secure_request(request))
     return {"ok": True}
 
 
 @app.get("/api/auth/me")
 def me(user: dict = Depends(require_user)) -> dict:
     return user
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "ok"}
 
 
 def save_error_to_db(user_id: int, error_data: dict, meta: dict) -> int:
@@ -952,21 +1006,21 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 MANIFEST_JSON = {
     "name": "English Tutor",
     "short_name": "Tutor",
-    "start_url": "/test",
-    "scope": "/",
+    "start_url": "./",
+    "scope": "./",
     "display": "standalone",
     "background_color": "#0f172a",
     "theme_color": "#0f172a",
-    "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
+    "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v7";
-const ASSETS = ["/test", "/manifest.json", "/icon.svg"];
+SW_JS = """const CACHE_NAME = "tutor-pwa-v8";
+const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
-  if (u.pathname.startsWith("/ws/") || u.pathname.startsWith("/api/")) return;
+  if (u.pathname.includes("/ws/") || u.pathname.includes("/api/")) return;
   e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
 });"""
 
@@ -977,7 +1031,8 @@ PWA_HTML = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <link rel="manifest" href="/manifest.json" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <title>English Tutor</title>
   <style>
     :root { color-scheme: dark; }
@@ -1024,6 +1079,7 @@ PWA_HTML = """<!doctype html>
       </div>
     </form>
     <div id="authMsg" class="err-banner hidden" style="margin-top:10px;"></div>
+    <p id="httpsHint" class="muted hidden" style="margin:10px 0 0;">Tip: browsers require HTTPS (or localhost) for microphone access. For voice sessions, open via Home Assistant Ingress over HTTPS or your reverse proxy.</p>
   </div>
 
   <div id="appBox" class="hidden">
@@ -1099,7 +1155,7 @@ PWA_HTML = """<!doctype html>
           <label class="muted"><input id="onlyUnmastered" type="checkbox" checked /> Only unmastered</label>
         </div>
         <div class="row" style="margin:0;">
-          <a href="/api/errors/export.csv" style="text-decoration:none;"><button class="secondary" type="button">Export CSV</button></a>
+          <a id="exportCsvLink" href="api/errors/export.csv" style="text-decoration:none;"><button class="secondary" type="button">Export CSV</button></a>
           <button id="clearHistoryBtn" class="stop" type="button">Delete History</button>
         </div>
       </div>
@@ -1127,6 +1183,20 @@ const LEVEL_MAP = {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+const BASE_PATH = (() => {
+  let p = location.pathname;
+  if (p.endsWith("/test")) p = p.slice(0, -4);
+  if (!p.endsWith("/")) p += "/";
+  return p;
+})();
+const apiUrl = (path) => `${BASE_PATH}${String(path).replace(/^\\/+/, "")}`;
+const wsUrl = (path) => {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}${apiUrl(path)}`;
+};
+if ($("exportCsvLink")) $("exportCsvLink").href = apiUrl("api/errors/export.csv");
+if (!window.isSecureContext && $("httpsHint")) $("httpsHint").classList.remove("hidden");
+
 let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
 let pronIndex=0, pronAttempts=0, currentPronDrill=null;
 
@@ -1147,7 +1217,7 @@ function formatApiError(raw){
 }
 
 async function api(path, opts={}){
-  const r = await fetch(path, { headers:{"Content-Type":"application/json"}, ...opts });
+  const r = await fetch(apiUrl(path), { headers:{"Content-Type":"application/json"}, ...opts });
   const text = await r.text();
   if (!r.ok) throw new Error(formatApiError(text));
   return text ? JSON.parse(text) : {};
@@ -1158,12 +1228,14 @@ function showLoggedIn(user){
   $("authBox").classList.add("hidden");
   $("appBox").classList.remove("hidden");
   $("whoAmI").textContent = user.username;
+  if (user.ingress_user) $("logoutBtn").classList.add("hidden");
+  else $("logoutBtn").classList.remove("hidden");
   loadErrors();
   loadVocab();
 }
 
 async function checkMe(){
-  const r = await fetch("/api/auth/me");
+  const r = await fetch(apiUrl("api/auth/me"));
   if (r.ok) showLoggedIn(await r.json());
 }
 
@@ -1246,11 +1318,14 @@ async function loadPronunciationDrill(resetAttempts=true){
 
 async function startSession(cmd=null){
   showSessionAlert("");
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showSessionAlert("Microphone access requires HTTPS (or localhost). Open this app via Home Assistant Ingress over HTTPS or through your HTTPS reverse proxy.");
+    return;
+  }
   pendingCmd = cmd;
   setButtonsBusy(true);
   const q = new URLSearchParams({ level:$("lvl").value, grammar_focus:$("gr").value, pronunciation_focus:$("pr").value });
-  const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(`${proto}//${location.host}/ws/tutor?${q}`);
+  ws = new WebSocket(wsUrl(`ws/tutor?${q}`));
   playCtx = new AudioContext({ sampleRate: 24000 });
   nextTime = playCtx.currentTime;
 
@@ -1435,7 +1510,9 @@ window.drillVocab = (module_key) => {
   if (!sendCmd(cmd)) startSession(cmd);
 };
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !BASE_PATH.includes("/api/hassio_ingress/")) {
+  navigator.serviceWorker.register(apiUrl("sw.js"), { scope: BASE_PATH }).catch(() => {});
+}
 checkMe();
 </script>
 </body>
@@ -1457,6 +1534,7 @@ async def get_sw() -> Response:
     return Response(content=SW_JS, media_type="application/javascript")
 
 
+@app.get("/", response_class=HTMLResponse)
 @app.get("/test", response_class=HTMLResponse)
 async def get_test_page() -> HTMLResponse:
     return HTMLResponse(PWA_HTML)
@@ -1465,14 +1543,22 @@ async def get_test_page() -> HTMLResponse:
 @app.websocket("/ws/tutor")
 async def websocket_tutor(client_ws: WebSocket) -> None:
     await client_ws.accept()
-    user = get_user_by_token(client_ws.cookies.get(SESSION_COOKIE))
+    client_host = client_ws.client.host if client_ws.client else None
+    user = get_trusted_ingress_user(client_ws.headers, client_host) or get_user_by_token(
+        client_ws.cookies.get(SESSION_COOKIE)
+    )
     if not user:
         await client_ws.send_json({"type": "error", "message": "Please sign in first"})
         await client_ws.close(code=4401)
         return
 
     if not GEMINI_API_KEY:
-        await client_ws.send_json({"type": "error", "message": "Missing GEMINI_API_KEY in .env"})
+        await client_ws.send_json(
+            {
+                "type": "error",
+                "message": "Missing GEMINI_API_KEY. Set it in the Home Assistant app Configuration tab (or .env for local runs).",
+            }
+        )
         await client_ws.close(code=1008)
         return
 
