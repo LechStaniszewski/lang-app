@@ -32,12 +32,19 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.0.7").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.0.8").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
     DEFAULT_UI_LANGUAGE = "en"
+LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish"}
+DEFAULT_LEARNING_LANGUAGE = (os.getenv("LEARNING_LANGUAGE") or "en").strip().lower()
+if DEFAULT_LEARNING_LANGUAGE not in LANGUAGE_NAMES:
+    DEFAULT_LEARNING_LANGUAGE = "en"
 UI_TRANSLATIONS = json.loads(
     (Path(__file__).parent / "translations" / "ui.json").read_text(encoding="utf-8")
+)
+LEARNING_CONTENT = json.loads(
+    (Path(__file__).parent / "translations" / "learning_content.json").read_text(encoding="utf-8")
 )
 ADMIN_USERS = {
     u.strip().lower()
@@ -283,13 +290,20 @@ def get_band_key(level: int) -> str:
     return "advanced"
 
 
-def get_modules_for_level(level: int) -> dict:
-    band = VOCAB_BANKS_BY_BAND[get_band_key(clamp_level(level, 5))]
-    return band["modules"]
+def get_learning_band(level: int, learning_language: str = "en") -> dict:
+    language = normalize_language(learning_language)
+    bands = VOCAB_BANKS_BY_BAND if language == "en" else LEARNING_CONTENT[language]
+    return bands[get_band_key(clamp_level(level, 5))]
 
 
-def find_vocab_word(module_key: str, word_id: str) -> Optional[dict]:
-    for band in VOCAB_BANKS_BY_BAND.values():
+def get_modules_for_level(level: int, learning_language: str = "en") -> dict:
+    return get_learning_band(level, learning_language)["modules"]
+
+
+def find_vocab_word(module_key: str, word_id: str, learning_language: str = "en") -> Optional[dict]:
+    language = normalize_language(learning_language)
+    bands = VOCAB_BANKS_BY_BAND if language == "en" else LEARNING_CONTENT[language]
+    for band in bands.values():
         mod = band["modules"].get(module_key)
         if mod:
             for w in mod["words"]:
@@ -312,6 +326,11 @@ def clamp_level(value: object, default: int = 5) -> int:
     except (TypeError, ValueError):
         return default
     return max(1, min(10, num))
+
+
+def normalize_language(value: object, default: str = "en") -> str:
+    language = str(value or default).strip().lower()
+    return language if language in LANGUAGE_NAMES else default
 
 
 def get_db() -> sqlite3.Connection:
@@ -349,6 +368,7 @@ def init_db() -> None:
                 explanation TEXT NOT NULL,
                 category TEXT NOT NULL DEFAULT 'grammar',
                 ipa_hint TEXT NOT NULL DEFAULT '',
+                learning_language TEXT NOT NULL DEFAULT 'en',
                 level INTEGER NOT NULL DEFAULT 5,
                 grammar_focus INTEGER NOT NULL DEFAULT 6,
                 pronunciation_focus INTEGER NOT NULL DEFAULT 6,
@@ -364,6 +384,7 @@ def init_db() -> None:
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 module_key TEXT NOT NULL,
                 word_id TEXT NOT NULL,
+                learning_language TEXT NOT NULL DEFAULT 'en',
                 mastery_score INTEGER NOT NULL DEFAULT 0,
                 verified_checks INTEGER NOT NULL DEFAULT 0,
                 last_feedback TEXT NOT NULL DEFAULT '',
@@ -389,6 +410,7 @@ def init_db() -> None:
                 level INTEGER NOT NULL DEFAULT 5,
                 grammar_focus INTEGER NOT NULL DEFAULT 6,
                 pronunciation_focus INTEGER NOT NULL DEFAULT 6,
+                learning_language TEXT NOT NULL DEFAULT 'en',
                 drills_triggered INTEGER NOT NULL DEFAULT 0,
                 errors_logged INTEGER NOT NULL DEFAULT 0,
                 audio_chunks_in INTEGER NOT NULL DEFAULT 0,
@@ -406,6 +428,14 @@ def init_db() -> None:
             conn.execute("ALTER TABLE vocab_progress ADD COLUMN verified_checks INTEGER NOT NULL DEFAULT 0")
         if "last_feedback" not in cols:
             conn.execute("ALTER TABLE vocab_progress ADD COLUMN last_feedback TEXT NOT NULL DEFAULT ''")
+        if "learning_language" not in cols:
+            conn.execute("ALTER TABLE vocab_progress ADD COLUMN learning_language TEXT NOT NULL DEFAULT 'en'")
+        error_cols = {r["name"] for r in conn.execute("PRAGMA table_info(error_logs)").fetchall()}
+        if "learning_language" not in error_cols:
+            conn.execute("ALTER TABLE error_logs ADD COLUMN learning_language TEXT NOT NULL DEFAULT 'en'")
+        session_cols = {r["name"] for r in conn.execute("PRAGMA table_info(tutor_sessions)").fetchall()}
+        if "learning_language" not in session_cols:
+            conn.execute("ALTER TABLE tutor_sessions ADD COLUMN learning_language TEXT NOT NULL DEFAULT 'en'")
         user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "last_seen_at" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT")
@@ -451,14 +481,15 @@ def start_tutor_session_record(user_id: int, meta: dict) -> int:
     with get_db() as conn:
         cur = conn.execute(
             """
-            INSERT INTO tutor_sessions (user_id, level, grammar_focus, pronunciation_focus, started_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO tutor_sessions (user_id, level, grammar_focus, pronunciation_focus, learning_language, started_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
                 clamp_level(meta.get("level"), 5),
                 clamp_level(meta.get("grammar_focus"), 6),
                 clamp_level(meta.get("pronunciation_focus"), 6),
+                normalize_language(meta.get("learning_language")),
                 iso_now(),
             ),
         )
@@ -609,12 +640,14 @@ class ErrorReviewPayload(BaseModel):
 class VocabCheckPayload(BaseModel):
     module_key: str
     word_id: str
+    learning_language: str = "en"
     attempt: str = Field(min_length=2, max_length=500)
 
 
 class PronunciationCheckPayload(BaseModel):
     target_sentence: str = Field(min_length=2, max_length=500)
     attempt: str = Field(min_length=1, max_length=500)
+    learning_language: str = "en"
     pass_threshold: int = Field(default=90, ge=70, le=100)
 
 
@@ -712,8 +745,8 @@ def save_error_to_db(user_id: int, error_data: dict, meta: dict) -> int:
             """
             INSERT INTO error_logs (
                 user_id, original, correction, explanation, category, ipa_hint,
-                level, grammar_focus, pronunciation_focus, next_review_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                learning_language, level, grammar_focus, pronunciation_focus, next_review_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
@@ -722,6 +755,7 @@ def save_error_to_db(user_id: int, error_data: dict, meta: dict) -> int:
                 explanation,
                 category,
                 ipa_hint,
+                normalize_language(meta.get("learning_language")),
                 clamp_level(meta.get("level"), 5),
                 clamp_level(meta.get("grammar_focus"), 6),
                 clamp_level(meta.get("pronunciation_focus"), 6),
@@ -736,18 +770,19 @@ def save_error_to_db(user_id: int, error_data: dict, meta: dict) -> int:
 def list_errors(
     limit: int = 100,
     only_unmastered: bool = False,
+    learning_language: str = "en",
     user: dict = Depends(require_user),
 ) -> dict:
     safe_limit = max(1, min(limit, 500))
-    where = "WHERE user_id = ?"
-    params: list = [user["id"]]
+    where = "WHERE user_id = ? AND learning_language = ?"
+    params: list = [user["id"], normalize_language(learning_language)]
     if only_unmastered:
         where += " AND mastered = 0"
     with get_db() as conn:
         rows = conn.execute(
             f"""
             SELECT id, original, correction, explanation, category, ipa_hint,
-                   level, grammar_focus, pronunciation_focus, review_count,
+                   learning_language, level, grammar_focus, pronunciation_focus, review_count,
                    streak, mastered, next_review_at, created_at, last_reviewed_at
             FROM error_logs
             {where}
@@ -762,21 +797,22 @@ def list_errors(
 
 
 @app.get("/api/errors/export.csv")
-def export_errors_csv(user: dict = Depends(require_user)) -> PlainTextResponse:
+def export_errors_csv(learning_language: str = "en", user: dict = Depends(require_user)) -> PlainTextResponse:
+    learning_language = normalize_language(learning_language)
     with get_db() as conn:
         rows = conn.execute(
             """
             SELECT id, category, original, correction, ipa_hint, explanation,
-                   level, review_count, streak, mastered, created_at
+                   learning_language, level, review_count, streak, mastered, created_at
             FROM error_logs
-            WHERE user_id = ?
+            WHERE user_id = ? AND learning_language = ?
             ORDER BY id DESC
             """,
-            (user["id"],),
+            (user["id"], learning_language),
         ).fetchall()
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["id", "category", "original", "correction", "ipa_hint", "explanation", "level", "reviews", "streak", "mastered", "created_at"])
+    writer.writerow(["id", "category", "original", "correction", "ipa_hint", "explanation", "learning_language", "level", "reviews", "streak", "mastered", "created_at"])
     for r in rows:
         writer.writerow([r[k] for k in r.keys()])
     record_usage(user["id"], "errors_export_csv", f"rows={len(rows)}")
@@ -788,9 +824,10 @@ def export_errors_csv(user: dict = Depends(require_user)) -> PlainTextResponse:
 
 
 @app.delete("/api/errors")
-def clear_errors(user: dict = Depends(require_user)) -> dict:
+def clear_errors(learning_language: str = "en", user: dict = Depends(require_user)) -> dict:
+    learning_language = normalize_language(learning_language)
     with get_db() as conn:
-        cur = conn.execute("DELETE FROM error_logs WHERE user_id = ?", (user["id"],))
+        cur = conn.execute("DELETE FROM error_logs WHERE user_id = ? AND learning_language = ?", (user["id"], learning_language))
     record_usage(user["id"], "errors_clear", f"deleted={cur.rowcount}")
     return {"deleted": cur.rowcount}
 
@@ -855,16 +892,20 @@ def mastery_rating_label(pct: float, checked_words: int, total_words: int) -> st
 
 
 @app.get("/api/vocab/modules")
-def get_vocab_modules(level: int = 5, user: dict = Depends(require_user)) -> dict:
+def get_vocab_modules(
+    level: int = 5,
+    learning_language: str = "en",
+    user: dict = Depends(require_user),
+) -> dict:
     lvl = clamp_level(level, 5)
-    band_key = get_band_key(lvl)
-    band = VOCAB_BANKS_BY_BAND[band_key]
+    learning_language = normalize_language(learning_language)
+    band = get_learning_band(lvl, learning_language)
     modules_cfg = band["modules"]
 
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT word_id, mastery_score, verified_checks, last_feedback, updated_at FROM vocab_progress WHERE user_id = ?",
-            (user["id"],),
+            "SELECT word_id, mastery_score, verified_checks, last_feedback, updated_at FROM vocab_progress WHERE user_id = ? AND learning_language = ?",
+            (user["id"], learning_language),
         ).fetchall()
     progress_map = {r["word_id"]: dict(r) for r in rows}
 
@@ -895,41 +936,40 @@ def get_vocab_modules(level: int = 5, user: dict = Depends(require_user)) -> dic
                 "words": words_out,
             }
         )
-    return {"level": lvl, "band_label": band["band_label"], "modules": modules_out}
+    return {"level": lvl, "learning_language": learning_language, "band_label": band["band_label"], "modules": modules_out}
 
 
-def grade_vocab_attempt_fallback(word: dict, attempt: str) -> tuple[int, bool, str]:
-    term_tokens = {t for t in re.findall(r"[a-z]+", word["term"].lower()) if len(t) > 2}
-    attempt_tokens = set(re.findall(r"[a-z]+", attempt.lower()))
-    def_tokens = {t for t in re.findall(r"[a-z]+", word["definition"].lower()) if len(t) > 3}
+def grade_vocab_attempt_fallback(word: dict, attempt: str, learning_language: str) -> tuple[int, bool, str]:
+    token_pattern = r"[^\W_]+"
+    term_tokens = {t for t in re.findall(token_pattern, word["term"].lower(), flags=re.UNICODE) if len(t) > 2}
+    attempt_tokens = set(re.findall(token_pattern, attempt.lower(), flags=re.UNICODE))
+    def_tokens = {t for t in re.findall(token_pattern, word["definition"].lower(), flags=re.UNICODE) if len(t) > 3}
 
     has_term = bool(term_tokens.intersection(attempt_tokens))
     overlap = len(def_tokens.intersection(attempt_tokens))
     long_enough = len(attempt.split()) >= 4
-
-    score = 15
-    if has_term:
-        score += 45
-    if overlap >= 1:
-        score += 20
-    if long_enough:
-        score += 15
+    score = 15 + (45 if has_term else 0) + (20 if overlap >= 1 else 0) + (15 if long_enough else 0)
     score = min(100, score)
     passed = score >= 65
-    if passed:
-        feedback = f"Verified usage of '{word['term']}' in context (offline check)."
-    else:
-        feedback = f"Include '{word['term']}' clearly in a full sentence matching: {word['definition']}"
+    templates = {
+        "en": ("Verified usage of '{term}' in context (offline check).", "Include '{term}' clearly in a full sentence matching: {definition}"),
+        "fr": ("L’emploi de « {term} » dans son contexte est vérifié (contrôle hors ligne).", "Employez clairement « {term} » dans une phrase complète correspondant à cette définition : {definition}"),
+        "de": ("Die Verwendung von „{term}“ im Zusammenhang wurde offline geprüft.", "Verwenden Sie „{term}“ in einem vollständigen Satz, der zu dieser Definition passt: {definition}"),
+        "es": ("Uso de «{term}» en contexto verificado (comprobación sin conexión).", "Incluye «{term}» claramente en una frase completa que corresponda a esta definición: {definition}"),
+    }
+    good, retry = templates[normalize_language(learning_language)]
+    feedback = (good if passed else retry).format(term=word["term"], definition=word["definition"])
     return score, passed, feedback
 
 
-def grade_vocab_attempt(word: dict, attempt: str) -> tuple[int, bool, str]:
+def grade_vocab_attempt(word: dict, attempt: str, learning_language: str) -> tuple[int, bool, str]:
     if not GEMINI_API_KEY:
-        return grade_vocab_attempt_fallback(word, attempt)
+        return grade_vocab_attempt_fallback(word, attempt, learning_language)
 
     prompt = (
-        "Grade this English vocabulary recall check strictly as JSON with keys "
+        f"Grade this {LANGUAGE_NAMES[learning_language]} vocabulary recall check strictly as JSON with keys "
         '{"score": 0-100, "passed": true/false, "feedback": "short actionable note"}. '
+        f"Write the feedback in {LANGUAGE_NAMES[learning_language]}. "
         f"Target word: {word['term']} ({word['ipa']})\n"
         f"Definition: {word['definition']}\n"
         f"Reference example: {word['example']}\n"
@@ -953,25 +993,26 @@ def grade_vocab_attempt(word: dict, attempt: str) -> tuple[int, bool, str]:
         parsed = json.loads(text)
         score = max(0, min(100, int(parsed.get("score", 0))))
         passed = bool(parsed.get("passed", score >= 65))
-        feedback = str(parsed.get("feedback") or "").strip() or "Checked."
+        feedback = str(parsed.get("feedback") or "").strip() or grade_vocab_attempt_fallback(word, attempt, learning_language)[2]
         return score, passed, feedback
     except (urlerror.URLError, TimeoutError, KeyError, ValueError, TypeError, json.JSONDecodeError):
-        return grade_vocab_attempt_fallback(word, attempt)
+        return grade_vocab_attempt_fallback(word, attempt, learning_language)
 
 
 @app.post("/api/vocab/check")
 def check_vocab(payload: VocabCheckPayload, user: dict = Depends(require_user)) -> dict:
-    word = find_vocab_word(payload.module_key, payload.word_id)
+    learning_language = normalize_language(payload.learning_language)
+    word = find_vocab_word(payload.module_key, payload.word_id, learning_language)
     if not word:
         raise HTTPException(status_code=404, detail="Vocabulary item not found")
 
     attempt = payload.attempt.strip()
-    check_score, passed, feedback = grade_vocab_attempt(word, attempt)
+    check_score, passed, feedback = grade_vocab_attempt(word, attempt, learning_language)
 
     with get_db() as conn:
         row = conn.execute(
-            "SELECT mastery_score, verified_checks FROM vocab_progress WHERE user_id = ? AND word_id = ?",
-            (user["id"], payload.word_id),
+            "SELECT mastery_score, verified_checks FROM vocab_progress WHERE user_id = ? AND word_id = ? AND learning_language = ?",
+            (user["id"], payload.word_id, learning_language),
         ).fetchone()
         prev_score = row["mastery_score"] if row else 0
         prev_checks = row["verified_checks"] if row else 0
@@ -986,15 +1027,15 @@ def check_vocab(payload: VocabCheckPayload, user: dict = Depends(require_user)) 
 
         conn.execute(
             """
-            INSERT INTO vocab_progress (user_id, module_key, word_id, mastery_score, verified_checks, last_feedback, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO vocab_progress (user_id, module_key, word_id, learning_language, mastery_score, verified_checks, last_feedback, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id, word_id) DO UPDATE SET
                 mastery_score = excluded.mastery_score,
                 verified_checks = excluded.verified_checks,
                 last_feedback = excluded.last_feedback,
                 updated_at = excluded.updated_at
             """,
-            (user["id"], payload.module_key, payload.word_id, new_score, new_checks, feedback, ts),
+            (user["id"], payload.module_key, payload.word_id, learning_language, new_score, new_checks, feedback, ts),
         )
     record_usage(
         user["id"],
@@ -1011,18 +1052,26 @@ def check_vocab(payload: VocabCheckPayload, user: dict = Depends(require_user)) 
     }
 
 
-def pick_pronunciation_drill(level: int, index: int = 0) -> dict:
+def pick_pronunciation_drill(level: int, index: int = 0, learning_language: str = "en") -> dict:
+    learning_language = normalize_language(learning_language)
     band_key = get_band_key(clamp_level(level, 5))
-    items = PRONUNCIATION_DRILL_BANK[band_key]
+    bank = PRONUNCIATION_DRILL_BANK if learning_language == "en" else LEARNING_CONTENT[learning_language]["pronunciation"]
+    items = bank[band_key]
     item = items[index % len(items)]
-    return {"band": band_key, "index": index % len(items), **item}
+    return {"band": band_key, "index": index % len(items), "learning_language": learning_language, **item}
 
 
-def grade_pronunciation_fallback(target: str, attempt: str, threshold: int) -> tuple[int, bool, str]:
-    target_tokens = re.findall(r"[a-z']+", target.lower())
-    attempt_tokens = re.findall(r"[a-z']+", attempt.lower())
+def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, learning_language: str) -> tuple[int, bool, str]:
+    token_pattern = r"[^\W_']+(?:'[^\W_']+)*"
+    target_tokens = re.findall(token_pattern, target.lower(), flags=re.UNICODE)
+    attempt_tokens = re.findall(token_pattern, attempt.lower(), flags=re.UNICODE)
     if not target_tokens:
-        return 0, False, "No target words found."
+        return 0, False, {
+            "en": "No target words found.",
+            "fr": "Aucun mot cible trouvé.",
+            "de": "Keine Zielwörter gefunden.",
+            "es": "No se encontraron palabras objetivo.",
+        }[normalize_language(learning_language)]
 
     target_set = set(target_tokens)
     attempt_set = set(attempt_tokens)
@@ -1033,25 +1082,30 @@ def grade_pronunciation_fallback(target: str, attempt: str, threshold: int) -> t
     score = max(0, min(100, score))
     passed = score >= threshold
     missing = [t for t in target_tokens if t not in attempt_set]
-    if passed:
-        note = "Near-perfect match. Ready for the next sentence."
-    elif missing:
-        note = f"Repeat again focusing on missing/unclear words: {', '.join(missing[:4])}."
-    else:
-        note = "Repeat again with cleaner word order and stronger stress."
+    notes = {
+        "en": ("Near-perfect match. Ready for the next sentence.", "Repeat again focusing on missing/unclear words: {words}.", "Repeat again with cleaner word order and stronger stress."),
+        "fr": ("Correspondance presque parfaite. Vous pouvez passer à la phrase suivante.", "Répétez en faisant attention aux mots absents ou peu clairs : {words}.", "Répétez en soignant l’ordre des mots et l’accentuation."),
+        "de": ("Fast perfekt. Sie können mit dem nächsten Satz weitermachen.", "Wiederholen Sie den Satz und achten Sie besonders auf diese fehlenden oder unklaren Wörter: {words}.", "Wiederholen Sie den Satz mit klarerer Wortfolge und Betonung."),
+        "es": ("Casi perfecto. Puedes pasar a la siguiente frase.", "Repite la frase y presta atención a estas palabras que faltan o no están claras: {words}.", "Repite la frase con un orden más claro y mejor acentuación."),
+    }
+    good_note, missing_note, retry_note = notes[normalize_language(learning_language)]
+    note = good_note if passed else missing_note.format(words=", ".join(missing[:4])) if missing else retry_note
     return score, passed, note
 
 
-def grade_pronunciation_attempt(target: str, attempt: str, threshold: int) -> tuple[int, bool, str, str]:
-    drill_meta = next((d for b in PRONUNCIATION_DRILL_BANK.values() for d in b if d["sentence"] == target), None)
+def grade_pronunciation_attempt(target: str, attempt: str, threshold: int, learning_language: str) -> tuple[int, bool, str, str]:
+    learning_language = normalize_language(learning_language)
+    bank = PRONUNCIATION_DRILL_BANK if learning_language == "en" else LEARNING_CONTENT[learning_language]["pronunciation"]
+    drill_meta = next((d for b in bank.values() for d in b if d["sentence"] == target), None)
     default_ipa = drill_meta["ipa"] if drill_meta else ""
 
     if not GEMINI_API_KEY:
-        score, passed, note = grade_pronunciation_fallback(target, attempt, threshold)
+        score, passed, note = grade_pronunciation_fallback(target, attempt, threshold, learning_language)
         return score, passed, note, default_ipa
 
     prompt = (
-        f"Score how accurately this learner repetition matches the target English sentence (pass threshold: {threshold}/100). "
+        f"Score how accurately this learner repetition matches the target {LANGUAGE_NAMES[learning_language]} sentence (pass threshold: {threshold}/100). "
+        f"Write concise feedback in {LANGUAGE_NAMES[learning_language]}. "
         "Return strict JSON: "
         '{"score": 0-100, "passed": true/false, "ipa": "/.../", "feedback": "concise coaching note"}. '
         f"Target: {target}\nAttempt: {attempt}"
@@ -1078,20 +1132,26 @@ def grade_pronunciation_attempt(target: str, attempt: str, threshold: int) -> tu
         feedback = str(parsed.get("feedback") or "").strip() or "Repeat until it is crisp."
         return score, passed, feedback, ipa
     except (urlerror.URLError, TimeoutError, KeyError, ValueError, TypeError, json.JSONDecodeError):
-        score, passed, note = grade_pronunciation_fallback(target, attempt, threshold)
+        score, passed, note = grade_pronunciation_fallback(target, attempt, threshold, learning_language)
         return score, passed, note, default_ipa
 
 
 @app.get("/api/pronunciation/next")
-def next_pronunciation_drill(level: int = 5, index: int = 0, user: dict = Depends(require_user)) -> dict:
-    return pick_pronunciation_drill(clamp_level(level, 5), max(0, index))
+def next_pronunciation_drill(
+    level: int = 5,
+    index: int = 0,
+    learning_language: str = "en",
+    user: dict = Depends(require_user),
+) -> dict:
+    return pick_pronunciation_drill(clamp_level(level, 5), max(0, index), normalize_language(learning_language))
 
 
 @app.post("/api/pronunciation/check")
 def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends(require_user)) -> dict:
     target = payload.target_sentence.strip()
     attempt = payload.attempt.strip()
-    score, passed, feedback, ipa = grade_pronunciation_attempt(target, attempt, payload.pass_threshold)
+    learning_language = normalize_language(payload.learning_language)
+    score, passed, feedback, ipa = grade_pronunciation_attempt(target, attempt, payload.pass_threshold, learning_language)
     if not passed:
         save_error_to_db(
             user["id"],
@@ -1102,7 +1162,7 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
                 "category": "pronunciation",
                 "ipa_hint": ipa,
             },
-            {"level": 5, "grammar_focus": 5, "pronunciation_focus": 10},
+            {"level": 5, "grammar_focus": 5, "pronunciation_focus": 10, "learning_language": learning_language},
         )
     record_usage(
         user["id"],
@@ -1299,7 +1359,7 @@ def _collect_admin_overview() -> dict:
 
         recent_sess_rows = conn.execute(
             """
-            SELECT ts.id, u.username, ts.level, ts.grammar_focus, ts.pronunciation_focus,
+            SELECT ts.id, u.username, ts.level, ts.grammar_focus, ts.pronunciation_focus, ts.learning_language,
                    ts.drills_triggered, ts.errors_logged, ts.audio_chunks_in, ts.audio_chunks_out,
                    ts.started_at, ts.ended_at, ts.duration_sec
             FROM tutor_sessions ts
@@ -1507,21 +1567,28 @@ def admin_export_csv(admin: dict = Depends(require_admin)) -> PlainTextResponse:
     )
 
 
-def build_grammar_drill_prompt(level: int, grammar_focus: int, pronunciation_focus: int) -> str:
+def build_grammar_drill_prompt(
+    level: int,
+    grammar_focus: int,
+    pronunciation_focus: int,
+    learning_language: str = "en",
+) -> str:
+    learning_language = normalize_language(learning_language)
     level_desc = LEVEL_LABELS.get(level, f"Level {level}/10")
     return (
-        f"Start a short grammar drill for a student at level {level}/10 ({level_desc}) "
-        f"with grammar_focus={grammar_focus}/10 and pronunciation_focus={pronunciation_focus}/10. "
+        f"Start a short {LANGUAGE_NAMES[learning_language]} grammar drill for a student at level {level}/10 ({level_desc}). "
+        f"Use grammar_focus={grammar_focus}/10 and pronunciation_focus={pronunciation_focus}/10. "
         "Give ONE concise grammar rule suitable for this level, 2 brief examples, "
         "and 1 quick fill-in-the-blank or spoken check question. "
         "Keep it under 30 seconds of speech, then invite the student into a short conversation using that structure."
     )
 
 
-def build_pronunciation_drill_prompt(level: int, index: int = 0) -> str:
-    drill = pick_pronunciation_drill(level, index)
+def build_pronunciation_drill_prompt(level: int, index: int = 0, learning_language: str = "en") -> str:
+    learning_language = normalize_language(learning_language)
+    drill = pick_pronunciation_drill(level, index, learning_language)
     return (
-        "Start a strict REPEAT-UNTIL-PERFECT pronunciation drill. "
+        f"Start a strict REPEAT-UNTIL-PERFECT pronunciation drill in {LANGUAGE_NAMES[learning_language]}. "
         f"Target sentence: \"{drill['sentence']}\" (IPA: {drill['ipa']}). "
         f"Focus: {drill['focus']} "
         "Read the sentence clearly once, then ask the student to repeat it. "
@@ -1530,50 +1597,63 @@ def build_pronunciation_drill_prompt(level: int, index: int = 0) -> str:
     )
 
 
-def build_error_drill_prompt(user_id: int, level: int) -> str:
+def build_error_drill_prompt(user_id: int, level: int, learning_language: str = "en") -> str:
+    learning_language = normalize_language(learning_language)
     with get_db() as conn:
         rows = conn.execute(
             """
             SELECT original, correction, category
             FROM error_logs
-            WHERE user_id = ? AND mastered = 0
+            WHERE user_id = ? AND mastered = 0 AND learning_language = ?
             ORDER BY review_count ASC, id DESC
             LIMIT 5
             """,
-            (user_id,),
+            (user_id, learning_language),
         ).fetchall()
     if not rows:
-        return build_grammar_drill_prompt(level, 7, 7)
+        return build_grammar_drill_prompt(level, 7, 7, learning_language)
     lines = "\n".join(f"- [{r['category']}] '{r['original']}' -> '{r['correction']}'" for r in rows)
     return (
-        f"Run a focused error-elimination drill for a student at level {level}/10. "
+        f"Run a focused error-elimination drill in {LANGUAGE_NAMES[learning_language]} for a student at level {level}/10. "
         "Have the student practice fixing these past mistakes one by one in short spoken turns, "
         "giving brief IPA/grammar feedback after each attempt:\n"
         f"{lines}"
     )
 
 
-def build_vocab_drill_prompt(module_key: str, level: int) -> str:
-    mod = get_modules_for_level(level).get(module_key)
+def build_vocab_drill_prompt(module_key: str, level: int, learning_language: str = "en") -> str:
+    learning_language = normalize_language(learning_language)
+    mod = get_modules_for_level(level, learning_language).get(module_key)
     if not mod:
-        for band in VOCAB_BANKS_BY_BAND.values():
+        bands = VOCAB_BANKS_BY_BAND if learning_language == "en" else LEARNING_CONTENT[learning_language]
+        for band in bands.values():
             if module_key in band["modules"]:
                 mod = band["modules"][module_key]
                 break
     if not mod:
-        return build_grammar_drill_prompt(level, 6, 6)
+        return build_grammar_drill_prompt(level, 6, 6, learning_language)
     terms = ", ".join(w["term"] for w in mod["words"])
     return (
-        f"Run a vocabulary coaching session for topic '{mod['title']}' at level {level}/10. "
+        f"Run a {LANGUAGE_NAMES[learning_language]} vocabulary coaching session for topic '{mod['title']}' at level {level}/10. "
         f"Target words: {terms}. "
         "Introduce 2 target words with IPA and example sentences, then ask the student to use them in a natural sentence."
     )
 
 
-def build_setup_message(level: int, grammar_focus: int, pronunciation_focus: int) -> dict:
+def build_setup_message(
+    level: int,
+    grammar_focus: int,
+    pronunciation_focus: int,
+    learning_language: str = "en",
+    support_language: str = "en",
+) -> dict:
+    learning_language = normalize_language(learning_language)
+    support_language = normalize_language(support_language)
     level_desc = LEVEL_LABELS.get(level, f"Level {level}/10")
     instructions = (
-        f"You are an encouraging, structured English teacher tutoring a student at level {level}/10 ({level_desc}). "
+        f"You are an encouraging, structured {LANGUAGE_NAMES[learning_language]} teacher tutoring a student at level {level}/10 ({level_desc}). "
+        f"The language being learned is {LANGUAGE_NAMES[learning_language]}. Conduct lessons, practice, examples, and conversation in that language. "
+        f"Use {LANGUAGE_NAMES[support_language]} only for brief explanations when helpful, especially at beginner levels. "
         f"Calibration sliders (1-10): teaching_level={level}, grammar_focus={grammar_focus}, pronunciation_focus={pronunciation_focus}. "
         "Structure sessions with a concise grammar/vocabulary focus followed by natural conversation. "
         f"- Grammar (strictness {grammar_focus}/10): catch glaring grammar errors and recast naturally. "
@@ -1633,7 +1713,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v9";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v10";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -1714,6 +1794,13 @@ PWA_HTML = """<!doctype html>
   <div class="language-picker">
     <label for="languageSelect" data-i18n="Language">Language</label>
     <select id="languageSelect" aria-label="Language" data-i18n-aria-label="Language">
+      <option value="en">English</option>
+      <option value="fr">Français</option>
+      <option value="de">Deutsch</option>
+      <option value="es">Español</option>
+    </select>
+    <label for="learningLanguageSelect" data-i18n="Learning language">Learning language</label>
+    <select id="learningLanguageSelect" aria-label="Learning language" data-i18n-aria-label="Learning language">
       <option value="en">English</option>
       <option value="fr">Français</option>
       <option value="de">Deutsch</option>
@@ -1895,14 +1982,22 @@ const LEVEL_MAP = {
   4:"A2+ · Lower Intermediate", 5:"B1 · Intermediate", 6:"B1+ · Upper-Intermediate",
   7:"B2 · Strong B2", 8:"B2+/C1 · Advanced", 9:"C1 · Fluent / Academic", 10:"C2 · Near-Native"
 };
+const LANGUAGE_LABELS = {en:"English", fr:"Français", de:"Deutsch", es:"Español"};
 const UI_TRANSLATIONS = __UI_TRANSLATIONS_JSON__;
 const DEFAULT_LANGUAGE = "__DEFAULT_UI_LANGUAGE__";
+const DEFAULT_LEARNING_LANGUAGE = "__DEFAULT_LEARNING_LANGUAGE__";
 const LANGUAGE_STORAGE_KEY = "english-tutor-ui-language";
+const LEARNING_LANGUAGE_STORAGE_KEY = "english-tutor-learning-language";
 let currentLanguage = ["en", "fr", "de", "es"].includes(localStorage.getItem(LANGUAGE_STORAGE_KEY))
   ? localStorage.getItem(LANGUAGE_STORAGE_KEY)
   : DEFAULT_LANGUAGE;
+let currentLearningLanguage = ["en", "fr", "de", "es"].includes(localStorage.getItem(LEARNING_LANGUAGE_STORAGE_KEY))
+  ? localStorage.getItem(LEARNING_LANGUAGE_STORAGE_KEY)
+  : DEFAULT_LEARNING_LANGUAGE;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
+let pronIndex=0, pronAttempts=0, currentPronDrill=null, adminTimer=null, adminLastEvents=[];
 
 function tr(key, values={}) {
   let value = UI_TRANSLATIONS[currentLanguage]?.[key] ?? key;
@@ -1914,10 +2009,22 @@ function applyLanguage() {
   document.documentElement.lang = currentLanguage;
   document.title = tr("English Tutor");
   $("languageSelect").value = currentLanguage;
+  $("learningLanguageSelect").value = currentLearningLanguage;
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = tr(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = tr(el.dataset.i18nPlaceholder); });
   document.querySelectorAll("[data-i18n-aria-label]").forEach((el) => { el.setAttribute("aria-label", tr(el.dataset.i18nAriaLabel)); });
   syncSliders();
+  if (running) {
+    $("toggleBtn").textContent = tr("Stop Session");
+    setStatus(tr("Connected · Listening"), true);
+  } else if (ws) {
+    setStatus(tr("Stopped"), false);
+  }
+  if (currentPronDrill) {
+    $("pronIpa").textContent = `${tr("IPA")}: ${currentPronDrill.ipa}`;
+    $("pronFocus").textContent = `${tr("Focus")}: ${currentPronDrill.focus}`;
+    $("pronStatePill").textContent = tr("Attempt {count} · Target 90%", {count:pronAttempts});
+  }
   if (!$("appBox").classList.contains("hidden")) {
     loadErrors();
     loadVocab();
@@ -1929,6 +2036,20 @@ $("languageSelect").onchange = () => {
   currentLanguage = $("languageSelect").value;
   localStorage.setItem(LANGUAGE_STORAGE_KEY, currentLanguage);
   applyLanguage();
+  sendLanguageSettings();
+};
+$("learningLanguageSelect").onchange = async () => {
+  currentLearningLanguage = $("learningLanguageSelect").value;
+  localStorage.setItem(LEARNING_LANGUAGE_STORAGE_KEY, currentLearningLanguage);
+  sendLanguageSettings();
+  if (!$("appBox").classList.contains("hidden")) {
+    loadErrors();
+    loadVocab();
+  }
+  if (!$("pronBox").classList.contains("hidden")) {
+    const drill = await loadPronunciationDrill(true);
+    if (running) sendCmd({type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:drill.sentence});
+  }
 };
 applyLanguage();
 
@@ -1949,9 +2070,6 @@ const wsUrl = (path) => {
 if ($("exportCsvLink")) $("exportCsvLink").href = apiUrl("api/errors/export.csv");
 if ($("exportAdminCsvLink")) $("exportAdminCsvLink").href = apiUrl("api/admin/export.csv");
 if (!window.isSecureContext && $("httpsHint")) $("httpsHint").classList.remove("hidden");
-
-let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
-let pronIndex=0, pronAttempts=0, currentPronDrill=null, adminTimer=null, adminLastEvents=[];
 
 function log(m){ $("log").textContent += m + "\\n"; $("log").scrollTop = $("log").scrollHeight; }
 function setStatus(text, live=false){ $("statusPill").textContent = text; $("statusPill").classList.toggle("live", live); }
@@ -2042,7 +2160,7 @@ function addLiveFix(d){
   div.className = "card";
   div.innerHTML = `<span class="pill">${esc(d.category || "correction")}</span>`
     + `<div class="orig" style="margin-top:6px;">${esc(d.original)}</div><div class="fix">${esc(d.correction)}</div>`
-    + (d.ipa_hint ? `<div class="ipa">IPA: ${esc(d.ipa_hint)}</div>` : "")
+    + (d.ipa_hint ? `<div class="ipa">${tr("IPA")}: ${esc(d.ipa_hint)}</div>` : "")
     + `<div class="exp">${esc(d.explanation)}</div>`;
   $("liveFixes").prepend(div);
 }
@@ -2053,6 +2171,12 @@ function sendCmd(obj){
   return true;
 }
 
+function sendLanguageSettings(){
+  if (ws && ws.readyState === 1) {
+    sendCmd({type:"learning_language_change", learning_language:currentLearningLanguage, support_language:currentLanguage});
+  }
+}
+
 function setButtonsBusy(busy){
   $("drillBtn").disabled = busy;
   $("pronDrillBtn").disabled = busy;
@@ -2061,13 +2185,13 @@ function setButtonsBusy(busy){
 
 async function loadPronunciationDrill(resetAttempts=true){
   const lvl = +$("lvl").value;
-  const drill = await api(`/api/pronunciation/next?level=${lvl}&index=${pronIndex}`);
+  const drill = await api(`/api/pronunciation/next?level=${lvl}&index=${pronIndex}&learning_language=${currentLearningLanguage}`);
   currentPronDrill = drill;
   if (resetAttempts) pronAttempts = 0;
   $("pronBox").classList.remove("hidden");
   $("pronSentence").textContent = drill.sentence;
-  $("pronIpa").textContent = `IPA: ${drill.ipa}`;
-  $("pronFocus").textContent = `Focus: ${drill.focus}`;
+  $("pronIpa").textContent = `${tr("IPA")}: ${drill.ipa}`;
+  $("pronFocus").textContent = `${tr("Focus")}: ${drill.focus}`;
   $("pronStatePill").textContent = tr("Attempt {count} · Target 90%", {count:pronAttempts});
   $("pronFeedback").textContent = tr("Repeat the sentence aloud (and/or verify) until it reaches 90%+, then move on.");
   return drill;
@@ -2081,13 +2205,22 @@ async function startSession(cmd=null){
   }
   pendingCmd = cmd;
   setButtonsBusy(true);
-  const q = new URLSearchParams({ level:$("lvl").value, grammar_focus:$("gr").value, pronunciation_focus:$("pr").value });
+  const initialLearningLanguage = currentLearningLanguage;
+  const initialSupportLanguage = currentLanguage;
+  const q = new URLSearchParams({
+    level:$("lvl").value,
+    grammar_focus:$("gr").value,
+    pronunciation_focus:$("pr").value,
+    learning_language:initialLearningLanguage,
+    support_language:initialSupportLanguage,
+  });
   ws = new WebSocket(wsUrl(`ws/tutor?${q}`));
   playCtx = new AudioContext({ sampleRate: 24000 });
   nextTime = playCtx.currentTime;
 
   ws.onopen = () => {
     setStatus(tr("Connected · Listening"), true);
+    if (initialLearningLanguage !== currentLearningLanguage || initialSupportLanguage !== currentLanguage) sendLanguageSettings();
     setButtonsBusy(false);
     if (pendingCmd) { const c = pendingCmd; pendingCmd = null; setTimeout(() => sendCmd(c), 250); }
   };
@@ -2160,7 +2293,7 @@ $("pronCheckBtn").onclick = async () => {
   pronAttempts += 1;
   const res = await api("/api/pronunciation/check", {
     method: "POST",
-    body: JSON.stringify({ target_sentence: currentPronDrill.sentence, attempt, pass_threshold: 90 }),
+    body: JSON.stringify({ target_sentence: currentPronDrill.sentence, attempt, pass_threshold: 90, learning_language:currentLearningLanguage }),
   });
   $("pronStatePill").textContent = tr("Attempt {count} · Score {score}%", {count:pronAttempts, score:res.score});
   $("pronFeedback").textContent = `${res.passed ? tr("PERFECT — ") : tr("REPEAT — ")}${res.feedback}`;
@@ -2184,17 +2317,18 @@ $("errDrillBtn").onclick = () => {
 
 async function loadErrors(){
   const only = $("onlyUnmastered").checked ? "1" : "0";
-  const data = await api(`/api/errors?only_unmastered=${only}`);
+  $("exportCsvLink").href = apiUrl(`api/errors/export.csv?learning_language=${currentLearningLanguage}`);
+  const data = await api(`/api/errors?only_unmastered=${only}&learning_language=${currentLearningLanguage}`);
   $("duePill").textContent = tr("{count} due errors", {count:data.unmastered_count});
   $("errorHistory").innerHTML = data.items.map((it) => `
     <div class="card">
       <div class="row between" style="margin-bottom:6px;">
-        <span class="pill">${esc(it.category)} · streak ${it.streak}</span>
+        <span class="pill">${esc(it.category)} · ${tr("streak")} ${it.streak}</span>
         <span class="muted">${tr(it.mastered ? "Mastered" : "Needs review")}</span>
       </div>
       <div class="orig">${esc(it.original)}</div>
       <div class="fix">${esc(it.correction)}</div>
-      ${it.ipa_hint ? `<div class="ipa">IPA: ${esc(it.ipa_hint)}</div>` : ""}
+      ${it.ipa_hint ? `<div class="ipa">${tr("IPA")}: ${esc(it.ipa_hint)}</div>` : ""}
       <div class="exp">${esc(it.explanation)}</div>
       <div class="row" style="margin-top:10px;margin-bottom:0;">
         <button class="secondary" onclick="reviewErr(${it.id},'again')">${tr("Again")}</button>
@@ -2209,20 +2343,20 @@ window.reviewErr = async (id, outcome) => { await api(`/api/errors/${id}/review`
 $("refreshErrBtn").onclick = loadErrors;
 $("onlyUnmastered").onchange = loadErrors;
 $("clearHistoryBtn").onclick = async () => {
-  if (!confirm(tr("Delete all saved error history for your account?"))) return;
-  await api("/api/errors", { method:"DELETE" });
+  if (!confirm(tr("Delete saved error history for this learning language?"))) return;
+  await api(`/api/errors?learning_language=${currentLearningLanguage}`, { method:"DELETE" });
   loadErrors();
 };
 
 async function loadVocab(){
   const lvl = +$("lvl").value;
-  const data = await api(`/api/vocab/modules?level=${lvl}`);
+  const data = await api(`/api/vocab/modules?level=${lvl}&learning_language=${currentLearningLanguage}`);
   $("vocabBandLabel").textContent = tr("Topics for {band}", {band:data.band_label});
   $("vocabModules").innerHTML = data.modules.map((m) => `
     <div class="panel">
       <div class="row between">
         <div>
-          <strong>${esc(m.title)}</strong> <span class="pill">${esc(m.rating)} · ${m.mastery_pct}% (${m.checked_words}/${m.total_words} ${tr("checked")})</span>
+          <strong>${esc(m.title)}</strong> <span class="pill">${esc(tr(m.rating))} · ${m.mastery_pct}% (${m.checked_words}/${m.total_words} ${tr("checked")})</span>
           <div class="muted" style="margin-top:4px;">${esc(m.description)}</div>
         </div>
         <button class="secondary" onclick="drillVocab('${esc(m.key)}')">${tr("Practice in Tutor")}</button>
@@ -2254,7 +2388,7 @@ window.checkVocab = async (module_key, word_id) => {
   if (attempt.length < 2) return;
   const res = await api("/api/vocab/check", {
     method: "POST",
-    body: JSON.stringify({ module_key, word_id, attempt }),
+    body: JSON.stringify({ module_key, word_id, attempt, learning_language:currentLearningLanguage }),
   });
   await loadVocab();
   const fb = $(`fb_${word_id}`);
@@ -2378,11 +2512,12 @@ async function loadAdmin(){
       : `<p class="muted" style="margin:0;">${esc(tr("No users yet."))}</p>`;
 
     $("adminSessionsTable").innerHTML = d.recent_sessions.length
-      ? `<table><thead><tr><th>${tr("Started")}</th><th>${tr("User")}</th><th>${tr("Level")}</th><th>${tr("Duration")}</th><th>${tr("Drills")}</th><th>${tr("Errors")}</th><th>${tr("Audio In/Out")}</th><th>${tr("Status")}</th></tr></thead><tbody>`
+      ? `<table><thead><tr><th>${tr("Started")}</th><th>${tr("User")}</th><th>${tr("Level")}</th><th>${tr("Learning")}</th><th>${tr("Duration")}</th><th>${tr("Drills")}</th><th>${tr("Errors")}</th><th>${tr("Audio In/Out")}</th><th>${tr("Status")}</th></tr></thead><tbody>`
         + d.recent_sessions.map((ts) => `<tr>
             <td>${fmtTime(ts.started_at)}</td>
             <td>${esc(ts.username)}</td>
             <td>L${ts.level} (G${ts.grammar_focus}/P${ts.pronunciation_focus})</td>
+            <td>${LANGUAGE_LABELS[ts.learning_language] || ts.learning_language}</td>
             <td>${fmtDur(ts.duration_sec)}</td>
             <td>${ts.drills_triggered}</td>
             <td>${ts.errors_logged}</td>
@@ -2445,6 +2580,7 @@ async def get_sw() -> Response:
 @app.get("/admin", response_class=HTMLResponse)
 async def get_test_page() -> HTMLResponse:
     page = PWA_HTML.replace("__DEFAULT_UI_LANGUAGE__", DEFAULT_UI_LANGUAGE)
+    page = page.replace("__DEFAULT_LEARNING_LANGUAGE__", DEFAULT_LEARNING_LANGUAGE)
     page = page.replace("__UI_TRANSLATIONS_JSON__", json.dumps(UI_TRANSLATIONS, ensure_ascii=False))
     return HTMLResponse(page)
 
@@ -2474,8 +2610,15 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
     level = clamp_level(client_ws.query_params.get("level"), 5)
     grammar_focus = clamp_level(client_ws.query_params.get("grammar_focus"), 6)
     pronunciation_focus = clamp_level(client_ws.query_params.get("pronunciation_focus"), 6)
-    session_meta = {"level": level, "grammar_focus": grammar_focus, "pronunciation_focus": pronunciation_focus}
-    setup_message = build_setup_message(level, grammar_focus, pronunciation_focus)
+    learning_language = normalize_language(client_ws.query_params.get("learning_language"))
+    support_language = normalize_language(client_ws.query_params.get("support_language"))
+    session_meta = {
+        "level": level,
+        "grammar_focus": grammar_focus,
+        "pronunciation_focus": pronunciation_focus,
+        "learning_language": learning_language,
+    }
+    setup_message = build_setup_message(level, grammar_focus, pronunciation_focus, learning_language, support_language)
 
     started_at = now_utc()
     tutor_session_id = start_tutor_session_record(user["id"], session_meta)
@@ -2504,8 +2647,26 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                                     }
                                 )
                             )
+                        elif t == "learning_language_change":
+                            session_meta["learning_language"] = normalize_language(data.get("learning_language"))
+                            new_support_language = normalize_language(data.get("support_language"))
+                            with get_db() as conn:
+                                conn.execute(
+                                    "UPDATE tutor_sessions SET learning_language = ? WHERE id = ? AND user_id = ?",
+                                    (session_meta["learning_language"], tutor_session_id, user["id"]),
+                                )
+                            prompt = (
+                                f"Change the active lesson now. The language being learned is {LANGUAGE_NAMES[session_meta['learning_language']]} "
+                                f"and the learner's support language is {LANGUAGE_NAMES[new_support_language]}. "
+                                f"From now on, conduct practice and conversation in {LANGUAGE_NAMES[session_meta['learning_language']]}; "
+                                f"use {LANGUAGE_NAMES[new_support_language]} only for brief explanations when helpful."
+                            )
+                            await gemini_ws.send(
+                                json.dumps({"clientContent": {"turns": [{"role": "user", "parts": [{"text": prompt}]}], "turnComplete": True}})
+                            )
                         elif t in ("grammar_drill", "pronunciation_drill", "error_drill", "vocab_drill"):
                             lvl = clamp_level(data.get("level"), level)
+                            active_language = session_meta["learning_language"]
                             session_stats["drills"] += 1
                             detail = f"lvl={lvl}"
                             if t == "grammar_drill":
@@ -2513,17 +2674,18 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                                     lvl,
                                     clamp_level(data.get("grammar_focus"), grammar_focus),
                                     clamp_level(data.get("pronunciation_focus"), pronunciation_focus),
+                                    active_language,
                                 )
                             elif t == "pronunciation_drill":
                                 idx = int(data.get("index") or 0)
                                 detail = f"lvl={lvl}:idx={idx}"
-                                prompt = build_pronunciation_drill_prompt(lvl, idx)
+                                prompt = build_pronunciation_drill_prompt(lvl, idx, active_language)
                             elif t == "error_drill":
-                                prompt = build_error_drill_prompt(user["id"], lvl)
+                                prompt = build_error_drill_prompt(user["id"], lvl, active_language)
                             else:
                                 mod_key = str(data.get("module_key") or "")
                                 detail = f"lvl={lvl}:{mod_key}"
-                                prompt = build_vocab_drill_prompt(mod_key, lvl)
+                                prompt = build_vocab_drill_prompt(mod_key, lvl, active_language)
                             record_usage(user["id"], t, detail)
                             await gemini_ws.send(
                                 json.dumps(

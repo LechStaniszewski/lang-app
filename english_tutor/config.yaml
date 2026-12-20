@@ -1,7 +1,7 @@
 name: English Tutor
-version: "1.0.7"
+version: "1.0.8"
 slug: english_tutor
-description: AI voice English tutor powered by Gemini Live API with error tracking, drills, and vocabulary mastery.
+description: AI voice tutor for learning English, French, German, and Spanish, powered by Gemini Live API.
 url: https://github.com/LechStaniszewski/lang-app
 arch:
   - amd64
@@ -23,6 +23,7 @@ options:
   trust_ingress_user: false
   log_level: "info"
   ui_language: "en"
+  learning_language: "en"
   tunnel_enabled: false
   tunnel_vps_host: ""
   tunnel_vps_user: "opc"
@@ -38,6 +39,7 @@ schema:
   admin_users: str?
   log_level: list(debug|info|warning|error)
   ui_language: list(en|fr|de|es)
+  learning_language: list(en|fr|de|es)
   tunnel_enabled: bool
   tunnel_vps_host: str?
   tunnel_vps_user: str

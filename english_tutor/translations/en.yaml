@@ -26,6 +26,9 @@ configuration:
   ui_language:
     name: Interface language
     description: Default language for the English Tutor interface. Users can change it in the app.
+  learning_language:
+    name: Learning language
+    description: Default language taught by the tutor. Users can change it in the app.
   tunnel_enabled:
     name: Enable VPS reverse SSH tunnel
     description: >-

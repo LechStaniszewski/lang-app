@@ -1,6 +1,6 @@
 # English Tutor — Home Assistant App
 
-AI voice English tutor powered by the Gemini Live API, with real-time error tracking, grammar/pronunciation drills, and verified vocabulary mastery.
+AI voice tutor powered by the Gemini Live API, with real-time error tracking, grammar/pronunciation drills, and vocabulary practice for English, French, German, and Spanish.
 
 ## Configuration
 
@@ -10,11 +10,12 @@ AI voice English tutor powered by the Gemini Live API, with real-time error trac
 | `gemini_live_model` | `models/gemini-live-1` | Gemini Live model identifier for real-time audio. |
 | `gemini_check_model` | `gemini-2.5-flash` | Gemini model identifier for vocabulary and pronunciation grading. |
 | `ui_language` | `en` | Default interface language (`en`, `fr`, `de`, `es`). Each user can override it with the in-app language selector. |
+| `learning_language` | `en` | Default language taught by the tutor (`en`, `fr`, `de`, `es`). Each user can choose a different language in the app. |
 | `trust_ingress_user` | `false` | When `true`, users opening the app from the Home Assistant sidebar (Ingress) are signed in automatically using their Home Assistant username. Direct LAN and external reverse proxy requests still require username/password login. |
 | `admin_users` | *(unset)* | Optional comma-separated usernames allowed to view the **Admin** dashboard (e.g. `leszek,alice`). When unset, the first registered user is automatically admin. |
 | `log_level` | `info` | Uvicorn log verbosity (`debug`, `info`, `warning`, `error`). |
 
-The language selector changes interface labels and messages. Tutoring conversations and learning material remain in English.
+The **Language** selector changes interface labels and messages. The **Learning language** selector changes the tutoring conversation, grammar and error drills, vocabulary material, pronunciation sentences, and saved progress. Each selection is remembered in that browser. Explanations use the selected interface language when helpful.
 
 ## Admin Dashboard
 

@@ -7,6 +7,7 @@ This repository packages the **English Tutor** FastAPI + Gemini Live API voice t
 - **External reverse proxy access** (Nginx / Nginx Proxy Manager, Caddy, Traefik, Cloudflare Tunnel — at root `/` or under a subpath like `/tutor/`)
 - **Optional VPS HTTPS tunnel** (Nginx/TLS provisioning and reconnecting reverse SSH tunnel managed by the app)
 - **Admin dashboard** (per-user statistics, feature usage, 14-day activity trend, voice session metrics, error/vocab breakdowns, filterable activity log, and CSV export)
+- **Multilingual lessons** (learn English, French, German, or Spanish with separate interface and learning-language selectors)
 - **Persistent storage** in `/data/tutor.db` (included in Home Assistant backups)
 
 ## Repository Structure
@@ -22,6 +23,8 @@ english_tutor/
   main.py                      # FastAPI backend + Ingress/subpath-aware PWA frontend
   DOCS.md                      # In-app Home Assistant documentation tab
   translations/en.yaml         # UI labels/descriptions for Configuration tab
+  translations/ui.json         # Interface translations
+  translations/learning_content.json # Vocabulary and pronunciation material for French, German, and Spanish
 ```
 
 ## Install in Home Assistant
