@@ -1,4 +1,6 @@
 .env
+*.env
+*.key
 __pycache__/
 *.py[cod]
 *.db

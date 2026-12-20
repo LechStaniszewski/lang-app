@@ -98,6 +98,42 @@ tutor.example.com {
 
 Add a Public Hostname pointing to `http://<home-assistant-ip>:8199`. Cloudflare Tunnel supports WebSockets automatically.
 
+#### SSH Reverse Tunnel + Nginx HTTPS on a VPS (Automated Startup Script)
+
+Use [scripts/tutor_tunnel.sh](../scripts/tutor_tunnel.sh) to configure Nginx HTTPS (port `8199` → loopback `8200`, TLS via Let's Encrypt or self-signed, SELinux, and firewall) and run an auto-reconnecting reverse SSH tunnel on Home Assistant startup:
+
+1. Copy `scripts/tutor_tunnel.sh` to `/config/` on Home Assistant and run `chmod +x /config/tutor_tunnel.sh`.
+2. Put the tunnel settings in Home Assistant `configuration.yaml`. Replace the example VPS address and SSH key path in both commands. The setup command runs in the background because Home Assistant shell commands have a 60-second timeout; its output is written to `/config/tutor_tunnel_setup.log`.
+
+```yaml
+shell_command:
+  tutor_tunnel_setup_vps: >-
+    nohup env VPS_HOST='203.0.113.10' VPS_USER='opc'
+    SSH_KEY='/config/.ssh/vps.key' DOMAIN='203-0-113-10.sslip.io'
+    PUBLIC_PORT='8199' REMOTE_TUNNEL_PORT='8200'
+    LOCAL_HOST='127.0.0.1' LOCAL_PORT='8199' CERT_MODE='letsencrypt'
+    /config/tutor_tunnel.sh setup-vps
+    >/config/tutor_tunnel_setup.log 2>&1 </dev/null &
+  tutor_tunnel_start: >-
+    env VPS_HOST='203.0.113.10' VPS_USER='opc'
+    SSH_KEY='/config/.ssh/vps.key' DOMAIN='203-0-113-10.sslip.io'
+    PUBLIC_PORT='8199' REMOTE_TUNNEL_PORT='8200'
+    LOCAL_HOST='127.0.0.1' LOCAL_PORT='8199' CERT_MODE='letsencrypt'
+    /config/tutor_tunnel.sh daemon
+```
+
+3. Reload the Shell Command integration so Home Assistant picks up the new commands. Run `shell_command.tutor_tunnel_setup_vps` once from Developer Tools → Actions, then check `/config/tutor_tunnel_setup.log` for completion.
+4. Add a startup automation in `automations.yaml`:
+
+```yaml
+- alias: "Start English Tutor HTTPS Tunnel"
+  trigger:
+    - platform: homeassistant
+      event: start
+  action:
+    - action: shell_command.tutor_tunnel_start
+```
+
 ## Security Notes
 
 - If you enable `trust_ingress_user: true`, the backend only honors `X-Remote-User-Name` when the raw TCP peer IP is `172.30.32.2` (Home Assistant Supervisor's Ingress proxy). Uvicorn runs with `--no-proxy-headers` so `X-Forwarded-For` cannot spoof the Supervisor IP.
