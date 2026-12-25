@@ -26,14 +26,14 @@ app = FastAPI()
 
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 GEMINI_LIVE_MODEL = (os.getenv("GEMINI_LIVE_MODEL") or "models/gemini-live-1").strip()
-GEMINI_CHECK_MODEL = (os.getenv("GEMINI_CHECK_MODEL") or "gemini-2.5-flash").strip()
+GEMINI_CHECK_MODEL = (os.getenv("GEMINI_CHECK_MODEL") or "gemini-3.5-flash-lite").strip()
 GEMINI_LIVE_URL = (
     "wss://generativelanguage.googleapis.com/ws/"
     "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.10").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.11").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es", "pl"}:
     DEFAULT_UI_LANGUAGE = "en"
