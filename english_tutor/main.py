@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.9").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.10").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es", "pl"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -170,60 +170,6 @@ LEVEL_LABELS = {
     8: "B2+/C1 · Advanced",
     9: "C1 · Fluent / Academic",
     10: "C2 · Near-Native",
-}
-
-PRONUNCIATION_DRILL_BANK = {
-    "foundation": [
-        {
-            "sentence": "Thirty-three thick books sit on the third shelf.",
-            "ipa": "/ˈθɜː.ti θriː θɪk bʊks sɪt ɒn ðə θɜːd ʃelf/",
-            "focus": "Voiceless /θ/ vs voiced /ð/ and short /ɪ/ vs /iː/.",
-        },
-        {
-            "sentence": "Please leave the receipt on the table before three.",
-            "ipa": "/pliːz liːv ðə rɪˈsiːt ɒn ðə ˈteɪ.bəl bɪˈfɔː θriː/",
-            "focus": "Long /iː/ vowels and silent letters in 'receipt'.",
-        },
-        {
-            "sentence": "We took a shortcut through the park this morning.",
-            "ipa": "/wiː tʊk ə ˈʃɔːt.kʌt θruː ðə pɑːk ðɪs ˈmɔː.nɪŋ/",
-            "focus": "Clean word boundaries and /θ/ in 'through' and 'this'.",
-        },
-    ],
-    "intermediate": [
-        {
-            "sentence": "The itinerary had a three-hour layover after the detour.",
-            "ipa": "/ði aɪˈtɪn.ər.ər.i hæd ə θriː aʊər ˈleɪ.oʊ.vər ˈɑːf.tər ðə ˈdiː.tʊər/",
-            "focus": "Word stress on 'itinerary' and 'layover' plus /θ/.",
-        },
-        {
-            "sentence": "That intermittent draft caused a bottleneck in the system.",
-            "ipa": "/ðæt ˌɪn.təˈmɪt.ənt drɑːft kɔːzd ə ˈbɒt.əl.nek ɪn ðə ˈsɪs.təm/",
-            "focus": "Consonant clusters and crisp final stops.",
-        },
-        {
-            "sentence": "Could you send a quick update before five o'clock?",
-            "ipa": "/kʊd juː send ə kwɪk ʌpˈdeɪt bɪˈfɔː faɪv əˈklɒk/",
-            "focus": "Connected speech and unstressed function words.",
-        },
-    ],
-    "advanced": [
-        {
-            "sentence": "In hindsight, that pragmatic workaround carried a subtle caveat.",
-            "ipa": "/ɪn ˈhaɪnd.saɪt ðæt præɡˈmæt.ɪk ˈwɜːk.ə.raʊnd ˈkær.id ə ˈsʌt.əl ˈkæv.i.æt/",
-            "focus": "Silent /b/ in 'subtle', linking, and primary stress.",
-        },
-        {
-            "sentence": "The telemetry logs corroborate our hypothesis without ambiguity.",
-            "ipa": "/ðə təˈlem.ə.tri lɒɡz kəˈrɒb.ə.reɪt ˈaʊər haɪˈpɒθ.ə.sɪs wɪˈðaʊt ˌæm.bɪˈɡjuː.ə.ti/",
-            "focus": "Multi-syllable stress shifts and voiced /ð/ in 'without'.",
-        },
-        {
-            "sentence": "As a rule of thumb, idempotent retries prevent duplicate side effects.",
-            "ipa": "/æz ə ruːl əv θʌm ˌaɪ.demˈpoʊ.tənt ˈriː.traɪz prɪˈvent ˈdjuː.plɪ.kət saɪd ɪˈfekts/",
-            "focus": "Reduction of 'of' and crisp /θ/ in 'thumb'.",
-        },
-    ],
 }
 
 def now_utc() -> datetime:
@@ -1085,6 +1031,11 @@ def pick_pronunciation_drill(level: int, index: int = 0, learning_language: str 
     learning_language = normalize_language(learning_language)
     clamped_level = clamp_level(level, 5)
     band_key = get_band_key(clamped_level)
+    if not GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY is not set. LLM pronunciation sentence generation requires an API key.",
+        )
     level_desc = LEVEL_LABELS.get(clamped_level, f"Level {clamped_level}/10")
     topic = random.choice([
         "daily life", "travel", "work", "food and dining", "technology",
@@ -1109,10 +1060,10 @@ def pick_pronunciation_drill(level: int, index: int = 0, learning_language: str 
             "focus": str(parsed.get("focus") or "").strip() or "Articulate every syllable, consonant cluster, and stressed vowel clearly.",
             "source": "llm",
         }
-    bank = PRONUNCIATION_DRILL_BANK if learning_language == "en" else LEARNING_CONTENT[learning_language]["pronunciation"]
-    items = bank[band_key]
-    item = items[index % len(items)]
-    return {"band": band_key, "index": index % len(items), "learning_language": learning_language, "source": "bank", **item}
+    raise HTTPException(
+        status_code=502,
+        detail="Failed to generate pronunciation sentence from LLM.",
+    )
 
 
 def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, learning_language: str) -> tuple[int, bool, str]:
@@ -1161,9 +1112,7 @@ def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, lear
 
 def grade_pronunciation_attempt(target: str, attempt: str, threshold: int, learning_language: str) -> tuple[int, bool, str, str]:
     learning_language = normalize_language(learning_language)
-    bank = PRONUNCIATION_DRILL_BANK if learning_language == "en" else LEARNING_CONTENT[learning_language]["pronunciation"]
-    drill_meta = next((d for b in bank.values() for d in b if d["sentence"] == target), None)
-    default_ipa = drill_meta["ipa"] if drill_meta else ""
+    default_ipa = ""
 
     prompt = (
         f"You are a strict, highly critical {LANGUAGE_NAMES[learning_language]} pronunciation and articulation coach. "
