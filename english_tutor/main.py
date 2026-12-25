@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.13").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.14").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es", "pl"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -1128,7 +1128,7 @@ def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, lear
 
 def grade_pronunciation_attempt(
     target: str, attempt: str, threshold: int, learning_language: str, level: int = 5
-) -> tuple[int, bool, str, str]:
+) -> tuple[int, bool, str, str, list[str]]:
     learning_language = normalize_language(learning_language)
     clamped_level = clamp_level(level, 5)
     level_desc = LEVEL_LABELS.get(clamped_level, f"Level {clamped_level}/10")
@@ -1145,8 +1145,9 @@ def grade_pronunciation_attempt(
         "wrong word endings (plural, tense, agreement), slurred consonant clusters, or likely mispronunciations reflected in the transcript. "
         f"Only score >= {threshold} if the repetition is crisp and near-native. "
         f"Give direct, specific criticism in {LANGUAGE_NAMES[learning_language]} naming the exact words or sounds that need fixing. "
+        "List the exact words from the target sentence that need correction in 'weak_words' (empty array if passed). "
         "Return strict JSON: "
-        '{"score": 0-100, "passed": true/false, "ipa": "/.../", "feedback": "direct critical coaching note"}. '
+        '{"score": 0-100, "passed": true/false, "ipa": "/.../", "feedback": "direct critical coaching note", "weak_words": ["..."]}. '
         f"Target: {target}\nAttempt: {attempt}"
     )
     parsed = _gemini_generate_json(prompt, temperature=0.2, timeout=10)
@@ -1155,10 +1156,16 @@ def grade_pronunciation_attempt(
         passed = (score >= threshold) and bool(parsed.get("passed", True))
         ipa = str(parsed.get("ipa") or default_ipa).strip()
         feedback = str(parsed.get("feedback") or "").strip() or "Too imprecise. Repeat with sharper articulation."
-        return score, passed, feedback, ipa
+        raw_weak = parsed.get("weak_words")
+        weak_words = [str(w).strip() for w in raw_weak if str(w).strip()] if isinstance(raw_weak, list) and not passed else []
+        return score, passed, feedback, ipa, weak_words
 
     score, passed, note = grade_pronunciation_fallback(target, attempt, threshold, learning_language)
-    return score, passed, note, default_ipa
+    token_pattern = r"[^\W_']+(?:'[^\W_']+)*"
+    target_tokens = re.findall(token_pattern, target, flags=re.UNICODE)
+    attempt_set = set(re.findall(token_pattern, attempt.lower(), flags=re.UNICODE))
+    weak_words = [] if passed else [t for t in target_tokens if t.lower() not in attempt_set][:5]
+    return score, passed, note, default_ipa, weak_words
 
 
 @app.get("/api/pronunciation/next")
@@ -1177,7 +1184,7 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
     attempt = payload.attempt.strip()
     learning_language = normalize_language(payload.learning_language)
     clamped_level = clamp_level(payload.level, 5)
-    score, passed, feedback, ipa = grade_pronunciation_attempt(
+    score, passed, feedback, ipa, weak_words = grade_pronunciation_attempt(
         target, attempt, payload.pass_threshold, learning_language, level=clamped_level
     )
     if not passed:
@@ -1203,6 +1210,7 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
         "passed": passed,
         "ipa": ipa,
         "feedback": feedback,
+        "weak_words": weak_words,
         "next_action": "next_sentence" if passed else "repeat_until_perfect",
     }
 
@@ -2528,7 +2536,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v26";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v29";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2581,6 +2589,8 @@ PWA_HTML = """<!doctype html>
     .orig { text-decoration:line-through; color:#94a3b8; }
     .fix { color:#4ade80; font-weight:600; margin-top:2px; }
     .ipa { color:#fbbf24; font-size:13px; margin-top:3px; }
+    .pron-weak { background:rgba(239,68,68,.24); color:#fecaca; border-bottom:2px solid #f87171; border-radius:4px; padding:0 4px; }
+    .pron-active-word { background:rgba(245,158,11,.3); color:#fef08a; border-bottom:2px solid #fbbf24; border-radius:4px; padding:0 4px; }
     .exp { color:#cbd5e1; font-size:13px; margin-top:4px; }
     .muted { color:#94a3b8; font-size:13px; }
     .bar-bg { height:8px; background:#0f172a; border-radius:999px; overflow:hidden; margin:8px 0; }
@@ -2809,6 +2819,7 @@ PWA_HTML = """<!doctype html>
           <div id="pronFocus" class="muted" style="margin-top:4px;"></div>
           <div class="row" style="margin-top:10px;margin-bottom:6px;">
             <button id="pronNextBtn" class="secondary" type="button" data-i18n="Next Sentence">Next Sentence</button>
+            <button id="pronCloseBtn" class="secondary" type="button" data-i18n="Close">Close</button>
           </div>
           <div id="pronFeedback" class="muted" data-i18n="Listen carefully — recording starts automatically after the sentence plays.">Listen carefully — recording starts automatically after the sentence plays.</div>
         </div>
@@ -2818,13 +2829,15 @@ PWA_HTML = """<!doctype html>
             <strong data-i18n="Grammar Test">Grammar Test</strong>
             <span id="grammarTestStatePill" class="pill">—</span>
           </div>
-          <div id="grammarTestInstruction" class="muted" style="margin-bottom:6px;"></div>
+          <div id="grammarTestTask" style="font-size:14px;font-weight:700;color:#7dd3fc;margin-bottom:4px;"></div>
+          <div id="grammarTestInstruction" class="muted" style="margin-bottom:8px;"></div>
           <div id="grammarTestPrompt" style="font-size:17px;font-weight:600;color:#f8fafc;"></div>
           <div id="grammarTestOptions" class="row" style="margin:8px 0 0;"></div>
           <div id="grammarTestTranscript" class="card hidden" style="margin:10px 0 6px;padding:10px 12px;"></div>
           <div class="row" style="margin-top:10px;margin-bottom:6px;">
             <button id="grammarTestSpeakBtn" type="button" data-i18n="Speak answer">Speak answer</button>
             <button id="grammarTestNextBtn" class="secondary" type="button" data-i18n="Next Test">Next Test</button>
+            <button id="grammarTestCloseBtn" class="secondary" type="button" data-i18n="Close">Close</button>
           </div>
           <div id="grammarTestFeedback" class="muted"></div>
         </div>
@@ -3119,7 +3132,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
 let displayedUser=null, currentAdminDashboard=null, activeMainTab="tutor";
-let pronIndex=0, pronAttempts=0, currentPronDrill=null, pronRecognition=null, grammarTestIndex=0, currentGrammarTest=null, grammarTestRecognition=null, adminTimer=null, adminLastEvents=[], adminVocabularyTestDailyRows=[];
+let pronIndex=0, pronAttempts=0, currentPronDrill=null, pronRecognition=null, pronWeakWords=[], pronWordQueue=[], pronPracticeMode="sentence", pronCurrentWord="", grammarTestIndex=0, currentGrammarTest=null, grammarTestRecognition=null, adminTimer=null, adminLastEvents=[], adminVocabularyTestDailyRows=[];
 let vocabTestQueue=[], vocabTestIndex=0, vocabTestSessionId=null, vocabTestTimer=null, vocabTestStartedAt=0;
 let vocabTestQuestions=[], vocabTestQuestionIndex=0, vocabTestAnswers={}, vocabRecognition=null, vocabSpeechUtterance=null;
 
@@ -3352,12 +3365,32 @@ function setButtonsBusy(busy){
   $("errDrillBtn").disabled = busy;
 }
 
+function openPracticeView(boxId){
+  stopPronunciationFlow();
+  try { grammarTestRecognition?.abort(); } catch {}
+  grammarTestRecognition = null;
+  $("voiceHero").classList.add("hidden");
+  $("pronBox").classList.toggle("hidden", boxId !== "pronBox");
+  $("grammarTestBox").classList.toggle("hidden", boxId !== "grammarTestBox");
+  const tools = document.querySelector(".tutor-tools");
+  if (tools) tools.open = false;
+}
+
+function closePracticeViews(){
+  stopPronunciationFlow();
+  try { grammarTestRecognition?.abort(); } catch {}
+  grammarTestRecognition = null;
+  $("pronBox").classList.add("hidden");
+  $("grammarTestBox").classList.add("hidden");
+  $("voiceHero").classList.remove("hidden");
+}
+
 async function loadPronunciationDrill(resetAttempts=true){
   const lvl = +$("lvl").value;
   const drill = await api(`/api/pronunciation/next?level=${lvl}&index=${pronIndex}&learning_language=${currentLearningLanguage}`);
   currentPronDrill = drill;
   if (resetAttempts) pronAttempts = 0;
-  $("pronBox").classList.remove("hidden");
+  openPracticeView("pronBox");
   $("pronSentence").textContent = drill.sentence;
   $("pronIpa").textContent = `${tr("IPA")}: ${drill.ipa}`;
   $("pronFocus").textContent = `${tr("Focus")}: ${drill.focus}`;
@@ -3366,10 +3399,35 @@ async function loadPronunciationDrill(resetAttempts=true){
   return drill;
 }
 
+function renderPronSentence(weakWords=[], activeWord=""){
+  if (!currentPronDrill) return;
+  const weakSet = new Set((weakWords || []).map((w) => w.toLowerCase().replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "")));
+  const activeClean = (activeWord || "").toLowerCase().replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
+  $("pronSentence").innerHTML = currentPronDrill.sentence.split(/(\s+)/).map((tok) => {
+    if (!tok.trim()) return tok;
+    const clean = tok.toLowerCase().replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
+    if (activeClean && clean === activeClean) return `<span class="pron-active-word">${esc(tok)}</span>`;
+    if (weakSet.has(clean)) return `<span class="pron-weak">${esc(tok)}</span>`;
+    return esc(tok);
+  }).join("");
+}
+
 function stopPronunciationFlow(){
   try { pronRecognition?.abort(); } catch {}
   pronRecognition = null;
   try { window.speechSynthesis?.cancel(); } catch {}
+}
+
+function speakPronText(text, ondone){
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    ondone();
+    return;
+  }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = vocabVoiceLocale(currentLearningLanguage);
+  u.onend = ondone;
+  u.onerror = ondone;
+  window.speechSynthesis.speak(u);
 }
 
 function listenForPronunciationAttempt(){
@@ -3385,10 +3443,13 @@ function listenForPronunciationAttempt(){
   recognition.lang = vocabVoiceLocale(currentLearningLanguage);
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
-  $("pronFeedback").textContent = tr("Listening... repeat the sentence aloud now.");
+  $("pronFeedback").textContent = pronPracticeMode === "word"
+    ? tr("Listening... say the word: '{word}'", {word:pronCurrentWord})
+    : tr("Listening... repeat the full sentence aloud now.");
   recognition.onresult = (event) => {
     const transcript = event.results?.[0]?.[0]?.transcript || "";
-    verifyPronunciationAttempt(transcript);
+    if (pronPracticeMode === "word") verifyPronunciationWord(transcript);
+    else verifyPronunciationAttempt(transcript);
   };
   recognition.onerror = (event) => {
     if (event.error === "aborted") return;
@@ -3404,19 +3465,47 @@ function listenForPronunciationAttempt(){
   }
 }
 
+function startNextPronWord(){
+  if (!pronWordQueue.length) {
+    pronPracticeMode = "sentence";
+    pronCurrentWord = "";
+    renderPronSentence(pronWeakWords, "");
+    $("pronFeedback").textContent = tr("Now repeat the full sentence cleanly.");
+    speakPronText(currentPronDrill.sentence, () => listenForPronunciationAttempt());
+    return;
+  }
+  pronPracticeMode = "word";
+  pronCurrentWord = pronWordQueue.shift();
+  renderPronSentence(pronWeakWords, pronCurrentWord);
+  $("pronFeedback").textContent = tr("Practice word: '{word}'", {word:pronCurrentWord});
+  speakPronText(pronCurrentWord, () => listenForPronunciationAttempt());
+}
+
+function verifyPronunciationWord(attempt){
+  const target = pronCurrentWord.toLowerCase().replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
+  const said = (attempt || "").toLowerCase();
+  if (target && said.includes(target)) {
+    $("pronFeedback").textContent = tr("Good! Moving on...");
+    setTimeout(startNextPronWord, 500);
+  } else {
+    $("pronFeedback").textContent = tr("Try again: '{word}'", {word:pronCurrentWord});
+    setTimeout(() => speakPronText(pronCurrentWord, () => listenForPronunciationAttempt()), 600);
+  }
+}
+
 function startAutoPronunciationFlow(){
   if (!currentPronDrill) return;
   stopPronunciationFlow();
-  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-    listenForPronunciationAttempt();
-    return;
-  }
-  $("pronFeedback").textContent = tr("Playing sentence... listen closely.");
-  const u = new SpeechSynthesisUtterance(currentPronDrill.sentence);
-  u.lang = vocabVoiceLocale(currentLearningLanguage);
-  u.onend = () => listenForPronunciationAttempt();
-  u.onerror = () => listenForPronunciationAttempt();
-  window.speechSynthesis.speak(u);
+  pronWeakWords = [];
+  pronWordQueue = [];
+  pronPracticeMode = "sentence";
+  pronCurrentWord = "";
+  renderPronSentence([], "");
+  const intro = currentPronDrill.focus
+    ? `${currentPronDrill.focus} ${tr("For example:")} ${currentPronDrill.sentence}`
+    : currentPronDrill.sentence;
+  $("pronFeedback").textContent = tr("Playing tip and example sentence... listen closely.");
+  speakPronText(intro, () => listenForPronunciationAttempt());
 }
 
 async function startSession(cmd=null){
@@ -3537,12 +3626,24 @@ async function verifyPronunciationAttempt(attempt){
     $("pronStatePill").textContent = tr("Attempt {count} · Score {score}%", {count:pronAttempts, score:res.score});
     $("pronFeedback").textContent = `${res.passed ? tr("PERFECT — ") : tr("REPEAT — ")}${res.feedback}`;
     if (res.passed) {
+      pronWeakWords = [];
+      pronWordQueue = [];
+      pronPracticeMode = "sentence";
+      pronCurrentWord = "";
+      renderPronSentence([], "");
       pronIndex += 1;
       loadErrors();
     } else {
+      pronWeakWords = Array.isArray(res.weak_words) ? res.weak_words : [];
+      renderPronSentence(pronWeakWords, "");
       loadErrors();
       if (!sendCmd({type:"pronunciation_drill", level:lvl, index:pronIndex, sentence:currentPronDrill.sentence})) {
-        setTimeout(listenForPronunciationAttempt, 1200);
+        if (pronWeakWords.length) {
+          pronWordQueue = [...pronWeakWords];
+          setTimeout(startNextPronWord, 1200);
+        } else {
+          setTimeout(() => speakPronText(currentPronDrill.sentence, () => listenForPronunciationAttempt()), 1200);
+        }
       }
     }
   } catch (e) {
@@ -3562,7 +3663,8 @@ $("pronNextBtn").onclick = async () => {
 async function loadGrammarTest(){
   showSessionAlert("");
   const lvl = +$("lvl").value;
-  $("grammarTestBox").classList.remove("hidden");
+  openPracticeView("grammarTestBox");
+  $("grammarTestTask").textContent = "";
   $("grammarTestPrompt").textContent = tr("Generating grammar test...");
   $("grammarTestInstruction").textContent = "";
   $("grammarTestOptions").innerHTML = "";
@@ -3571,7 +3673,9 @@ async function loadGrammarTest(){
   $("grammarTestFeedback").textContent = "";
   const data = await api(`/api/grammar-test/next?level=${lvl}&index=${grammarTestIndex}&learning_language=${currentLearningLanguage}`);
   currentGrammarTest = data;
-  $("grammarTestStatePill").textContent = data.test_label || data.test_type;
+  const taskLabel = tr(data.test_label || data.test_type);
+  $("grammarTestStatePill").textContent = taskLabel;
+  $("grammarTestTask").textContent = taskLabel;
   $("grammarTestInstruction").textContent = data.instruction + (data.topic ? ` · ${data.topic}` : "");
   $("grammarTestPrompt").textContent = data.prompt;
   if (Array.isArray(data.options) && data.options.length) {
@@ -3614,6 +3718,8 @@ async function verifyGrammarTestAnswer(attempt){
   }
 }
 
+$("pronCloseBtn").onclick = closePracticeViews;
+$("grammarTestCloseBtn").onclick = closePracticeViews;
 $("grammarTestBtn").onclick = async () => {
   try {
     grammarTestIndex += 1;
