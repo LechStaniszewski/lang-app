@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.12").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.13").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es", "pl"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -531,7 +531,18 @@ class PronunciationCheckPayload(BaseModel):
     target_sentence: str = Field(min_length=2, max_length=500)
     attempt: str = Field(min_length=1, max_length=500)
     learning_language: str = "en"
+    level: int = Field(default=5, ge=1, le=10)
     pass_threshold: int = Field(default=90, ge=70, le=100)
+
+
+class GrammarTestCheckPayload(BaseModel):
+    test_type: str = Field(min_length=2, max_length=40)
+    prompt: str = Field(min_length=2, max_length=600)
+    instruction: str = Field(default="", max_length=300)
+    expected_answer: str = Field(default="", max_length=500)
+    attempt: str = Field(min_length=1, max_length=500)
+    learning_language: str = "en"
+    level: int = Field(default=5, ge=1, le=10)
 
 
 def set_session_cookie(response: Response, user_id: int, secure: bool = False) -> None:
@@ -1115,16 +1126,24 @@ def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, lear
     return score, passed, note
 
 
-def grade_pronunciation_attempt(target: str, attempt: str, threshold: int, learning_language: str) -> tuple[int, bool, str, str]:
+def grade_pronunciation_attempt(
+    target: str, attempt: str, threshold: int, learning_language: str, level: int = 5
+) -> tuple[int, bool, str, str]:
     learning_language = normalize_language(learning_language)
+    clamped_level = clamp_level(level, 5)
+    level_desc = LEVEL_LABELS.get(clamped_level, f"Level {clamped_level}/10")
     default_ipa = ""
 
     prompt = (
         f"You are a strict, highly critical {LANGUAGE_NAMES[learning_language]} pronunciation and articulation coach. "
-        f"Evaluate how accurately this learner repetition matches the target sentence (pass threshold: {threshold}/100). "
-        "Be demanding: deduct points heavily for any dropped, added, swapped, or substituted words, wrong word endings "
-        "(plural, tense, agreement), slurred consonant clusters, or likely mispronunciations reflected in the transcript. "
-        f"Only score >= {threshold} if the repetition is crisp and near-exact. "
+        f"Score how accurately this learner repetition matches the target sentence at learner level {clamped_level}/10 ({level_desc}), "
+        f"with pass threshold {threshold}/100. "
+        "Calibration scale: 90–100% means almost perfect, near-native pronunciation and exact wording with no noticeable flaws; "
+        "70–89% means understandable but with clear accent, ending, cluster, or word errors; "
+        "below 70% means major errors, omissions, or substitutions. "
+        "Be demanding relative to the selected level: deduct points heavily for any dropped, added, swapped, or substituted words, "
+        "wrong word endings (plural, tense, agreement), slurred consonant clusters, or likely mispronunciations reflected in the transcript. "
+        f"Only score >= {threshold} if the repetition is crisp and near-native. "
         f"Give direct, specific criticism in {LANGUAGE_NAMES[learning_language]} naming the exact words or sounds that need fixing. "
         "Return strict JSON: "
         '{"score": 0-100, "passed": true/false, "ipa": "/.../", "feedback": "direct critical coaching note"}. '
@@ -1157,18 +1176,21 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
     target = payload.target_sentence.strip()
     attempt = payload.attempt.strip()
     learning_language = normalize_language(payload.learning_language)
-    score, passed, feedback, ipa = grade_pronunciation_attempt(target, attempt, payload.pass_threshold, learning_language)
+    clamped_level = clamp_level(payload.level, 5)
+    score, passed, feedback, ipa = grade_pronunciation_attempt(
+        target, attempt, payload.pass_threshold, learning_language, level=clamped_level
+    )
     if not passed:
         save_error_to_db(
             user["id"],
             {
                 "original": attempt,
                 "correction": target,
-                "explanation": f"Pronunciation drill ({score}/{payload.pass_threshold}): {feedback}",
+                "explanation": f"Pronunciation drill L{clamped_level} ({score}/{payload.pass_threshold}): {feedback}",
                 "category": "pronunciation",
                 "ipa_hint": ipa,
             },
-            {"level": 5, "grammar_focus": 5, "pronunciation_focus": 10, "learning_language": learning_language},
+            {"level": clamped_level, "grammar_focus": 5, "pronunciation_focus": 10, "learning_language": learning_language},
         )
     record_usage(
         user["id"],
@@ -1182,6 +1204,122 @@ def check_pronunciation(payload: PronunciationCheckPayload, user: dict = Depends
         "ipa": ipa,
         "feedback": feedback,
         "next_action": "next_sentence" if passed else "repeat_until_perfect",
+    }
+
+
+GRAMMAR_TEST_TYPES = [
+    ("fill_blank", "Fill in the blank", "Complete the sentence with the grammatically correct form."),
+    ("error_correction", "Error correction", "Find the grammatical mistake and say the corrected sentence."),
+    ("sentence_transformation", "Sentence transformation", "Rewrite and say the sentence using the instructed structure."),
+    ("choose_form", "Choose the correct form", "Choose the right option and say the full sentence."),
+]
+
+
+@app.get("/api/grammar-test/next")
+def next_grammar_test(
+    level: int = 5,
+    index: int = 0,
+    learning_language: str = "en",
+    user: dict = Depends(require_user),
+) -> dict:
+    learning_language = normalize_language(learning_language)
+    clamped_level = clamp_level(level, 5)
+    level_desc = LEVEL_LABELS.get(clamped_level, f"Level {clamped_level}/10")
+    if not GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY is not set. Grammar test generation requires an API key.",
+        )
+    test_type, test_label, default_instruction = random.choice(GRAMMAR_TEST_TYPES)
+    prompt = (
+        f"Generate ONE fresh, challenging {LANGUAGE_NAMES[learning_language]} grammar test item "
+        f"of type '{test_type}' ({test_label}) calibrated to learner level {clamped_level}/10 ({level_desc}), "
+        f"variation #{index}. "
+        "Write 'instruction' and 'topic' concisely in the target language. "
+        "For 'fill_blank', include '___' in 'prompt'. "
+        "For 'error_correction', 'prompt' must contain ONE realistic grammatical error. "
+        "For 'sentence_transformation', include the target rewrite cue in 'instruction'. "
+        "For 'choose_form', provide 3 concise options in 'options' and a blank in 'prompt'. "
+        "Return strict JSON: "
+        '{"prompt": "...", "instruction": "...", "topic": "...", "options": ["..."], "expected_answer": "exact corrected full sentence"}.'
+    )
+    parsed = _gemini_generate_json(prompt, temperature=1.0, timeout=12)
+    if parsed and str(parsed.get("prompt") or "").strip():
+        options = parsed.get("options")
+        if not isinstance(options, list):
+            options = []
+        return {
+            "test_type": test_type,
+            "test_label": test_label,
+            "level": clamped_level,
+            "learning_language": learning_language,
+            "prompt": str(parsed["prompt"]).strip(),
+            "instruction": str(parsed.get("instruction") or default_instruction).strip(),
+            "topic": str(parsed.get("topic") or "").strip(),
+            "options": [str(opt).strip() for opt in options if str(opt).strip()][:4],
+            "expected_answer": str(parsed.get("expected_answer") or "").strip(),
+        }
+    raise HTTPException(
+        status_code=502,
+        detail="Failed to generate grammar test from LLM.",
+    )
+
+
+@app.post("/api/grammar-test/check")
+def check_grammar_test(payload: GrammarTestCheckPayload, user: dict = Depends(require_user)) -> dict:
+    learning_language = normalize_language(payload.learning_language)
+    clamped_level = clamp_level(payload.level, 5)
+    level_desc = LEVEL_LABELS.get(clamped_level, f"Level {clamped_level}/10")
+    attempt = payload.attempt.strip()
+    if not GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY is not set. Grammar test verification requires an API key.",
+        )
+    prompt = (
+        f"You are a strict {LANGUAGE_NAMES[learning_language]} grammar examiner. "
+        f"Evaluate the learner's spoken answer for this '{payload.test_type}' grammar test at level {clamped_level}/10 ({level_desc}). "
+        "Calibration scale: 90–100% means grammatically accurate and natural for this level; "
+        "70–89% means minor grammatical slips or awkward phrasing; below 70% means incorrect grammar. "
+        f"Write concise feedback in {LANGUAGE_NAMES[learning_language]}. "
+        "Return strict JSON: "
+        '{"score": 0-100, "passed": true/false, "correction": "correct full sentence", "explanation": "brief grammar explanation"}. '
+        f"Instruction: {payload.instruction}\nPrompt: {payload.prompt}\n"
+        f"Expected answer: {payload.expected_answer}\nLearner answer: {attempt}"
+    )
+    parsed = _gemini_generate_json(prompt, temperature=0.2, timeout=12)
+    if parsed is None:
+        raise HTTPException(
+            status_code=502,
+            detail="Failed to verify grammar test answer with LLM.",
+        )
+    score = max(0, min(100, int(parsed.get("score", 0))))
+    passed = (score >= 85) and bool(parsed.get("passed", True))
+    correction = str(parsed.get("correction") or payload.expected_answer or "").strip()
+    explanation = str(parsed.get("explanation") or "").strip() or "Review the target grammar structure and try again."
+    if not passed:
+        save_error_to_db(
+            user["id"],
+            {
+                "original": attempt,
+                "correction": correction or payload.prompt,
+                "explanation": f"Grammar test L{clamped_level} ({score}%): {explanation}",
+                "category": "grammar",
+                "ipa_hint": "",
+            },
+            {"level": clamped_level, "grammar_focus": 10, "pronunciation_focus": 5, "learning_language": learning_language},
+        )
+    record_usage(
+        user["id"],
+        "grammar_test",
+        f"{payload.test_type}:{'passed' if passed else 'failed'}:{score}",
+        learning_language=learning_language,
+    )
+    return {
+        "score": score,
+        "passed": passed,
+        "correction": correction,
+        "explanation": explanation,
     }
 
 
@@ -2220,10 +2358,50 @@ def build_grammar_drill_prompt(
 ) -> str:
     learning_language = normalize_language(learning_language)
     level_desc = LEVEL_LABELS.get(level, f"Level {level}/10")
+    band_topics = {
+        "foundation": [
+            "present simple vs present continuous",
+            "past simple regular and irregular verbs",
+            "countable vs uncountable nouns and quantifiers",
+            "prepositions of time and place",
+            "articles and determiners",
+            "comparatives and superlatives",
+            "question formation and negatives",
+            "modal verbs for ability and permission (can/could/may)",
+            "future plans with going to vs will",
+            "possessive adjectives and pronouns",
+        ],
+        "intermediate": [
+            "present perfect vs past simple",
+            "first and second conditionals",
+            "passive voice in everyday contexts",
+            "reported speech (statements and questions)",
+            "defining vs non-defining relative clauses",
+            "gerunds vs infinitives after common verbs",
+            "modals of deduction and obligation (must/might/should/have to)",
+            "past continuous vs past simple for storytelling",
+            "used to vs would for past habits",
+            "phrasal verbs and separable object order",
+        ],
+        "advanced": [
+            "third and mixed conditionals",
+            "inversion for emphasis",
+            "cleft sentences (it-clefts and wh-clefts)",
+            "subjunctive and formal hypothetical structures",
+            "participle clauses for concise style",
+            "advanced passive structures (reporting verbs)",
+            "nuanced modal verbs in the past (should have/could have/must have)",
+            "hedging and tentative academic phrasing",
+            "discourse markers and complex connectors",
+            "ellipsis and substitution in natural speech",
+        ],
+    }
+    chosen_topic = random.choice(band_topics[get_band_key(clamp_level(level, 5))])
     return (
         f"Start a short {LANGUAGE_NAMES[learning_language]} grammar drill for a student at level {level}/10 ({level_desc}). "
+        f"Focus SPECIFICALLY on this randomly chosen topic: {chosen_topic}. "
         f"Use grammar_focus={grammar_focus}/10 and pronunciation_focus={pronunciation_focus}/10. "
-        "Give ONE concise grammar rule suitable for this level, 2 brief examples, "
+        "Give ONE concise grammar rule for that exact topic, 2 brief natural examples, "
         "and 1 quick fill-in-the-blank or spoken check question. "
         "Keep it under 30 seconds of speech, then invite the student into a short conversation using that structure."
     )
@@ -2350,7 +2528,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v24";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v26";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2546,7 +2724,7 @@ PWA_HTML = """<!doctype html>
       .session-start { width:100%; min-width:0; min-height:clamp(44px,6.2dvh,52px); font-size:15px; border-radius:14px; }
       .tutor-tools .row { display:grid; grid-template-columns:1fr; gap:8px; }
       .tutor-tools .row button { width:100%; min-height:44px; }
-      #pronListenBtn, #pronSpeakBtn, #pronNextBtn { flex:1 1 calc(50% - 4px); min-height:44px; }
+      #pronNextBtn { width:100%; min-height:44px; }
       #tab-vocabtest h1 { font-size:20px !important; }
       .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
       .two-col { grid-template-columns:1fr; }
@@ -2630,17 +2808,32 @@ PWA_HTML = """<!doctype html>
           <div id="pronIpa" class="ipa"></div>
           <div id="pronFocus" class="muted" style="margin-top:4px;"></div>
           <div class="row" style="margin-top:10px;margin-bottom:6px;">
-            <button id="pronListenBtn" class="secondary" type="button" data-i18n="Hear sentence">Hear sentence</button>
-            <button id="pronSpeakBtn" type="button" data-i18n="Speak sentence">Speak sentence</button>
             <button id="pronNextBtn" class="secondary" type="button" data-i18n="Next Sentence">Next Sentence</button>
           </div>
-          <div id="pronFeedback" class="muted" data-i18n="Press Speak sentence and repeat it aloud until it reaches 90%+.">Press Speak sentence and repeat it aloud until it reaches 90%+.</div>
+          <div id="pronFeedback" class="muted" data-i18n="Listen carefully — recording starts automatically after the sentence plays.">Listen carefully — recording starts automatically after the sentence plays.</div>
+        </div>
+
+        <div id="grammarTestBox" class="panel hidden">
+          <div class="row between" style="margin-bottom:6px;">
+            <strong data-i18n="Grammar Test">Grammar Test</strong>
+            <span id="grammarTestStatePill" class="pill">—</span>
+          </div>
+          <div id="grammarTestInstruction" class="muted" style="margin-bottom:6px;"></div>
+          <div id="grammarTestPrompt" style="font-size:17px;font-weight:600;color:#f8fafc;"></div>
+          <div id="grammarTestOptions" class="row" style="margin:8px 0 0;"></div>
+          <div id="grammarTestTranscript" class="card hidden" style="margin:10px 0 6px;padding:10px 12px;"></div>
+          <div class="row" style="margin-top:10px;margin-bottom:6px;">
+            <button id="grammarTestSpeakBtn" type="button" data-i18n="Speak answer">Speak answer</button>
+            <button id="grammarTestNextBtn" class="secondary" type="button" data-i18n="Next Test">Next Test</button>
+          </div>
+          <div id="grammarTestFeedback" class="muted"></div>
         </div>
 
         <details class="disclosure tutor-tools">
           <summary data-i18n="More practice">More practice</summary>
           <div class="row" style="margin:12px 0 0;">
             <button id="drillBtn" class="secondary" type="button" data-i18n="Grammar Drill">Grammar Drill</button>
+            <button id="grammarTestBtn" class="secondary" type="button" data-i18n="Grammar Test">Grammar Test</button>
             <button id="pronDrillBtn" class="secondary" type="button" data-i18n="Perfect Pronunciation">Perfect Pronunciation</button>
             <button id="errDrillBtn" class="secondary" type="button" data-i18n="Eliminate Errors Drill">Eliminate Errors Drill</button>
             <button id="openVocabTestBtn" class="secondary" type="button" data-i18n="Configure Vocabulary Test">Configure Vocabulary Test</button>
@@ -2926,7 +3119,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
 let displayedUser=null, currentAdminDashboard=null, activeMainTab="tutor";
-let pronIndex=0, pronAttempts=0, currentPronDrill=null, adminTimer=null, adminLastEvents=[], adminVocabularyTestDailyRows=[];
+let pronIndex=0, pronAttempts=0, currentPronDrill=null, pronRecognition=null, grammarTestIndex=0, currentGrammarTest=null, grammarTestRecognition=null, adminTimer=null, adminLastEvents=[], adminVocabularyTestDailyRows=[];
 let vocabTestQueue=[], vocabTestIndex=0, vocabTestSessionId=null, vocabTestTimer=null, vocabTestStartedAt=0;
 let vocabTestQuestions=[], vocabTestQuestionIndex=0, vocabTestAnswers={}, vocabRecognition=null, vocabSpeechUtterance=null;
 
@@ -3169,8 +3362,61 @@ async function loadPronunciationDrill(resetAttempts=true){
   $("pronIpa").textContent = `${tr("IPA")}: ${drill.ipa}`;
   $("pronFocus").textContent = `${tr("Focus")}: ${drill.focus}`;
   $("pronStatePill").textContent = tr("Attempt {count} · Target 90%", {count:pronAttempts});
-  $("pronFeedback").textContent = tr("Press Speak sentence and repeat it aloud until it reaches 90%+.");
+  $("pronFeedback").textContent = tr("Listen carefully — recording starts automatically after the sentence plays.");
   return drill;
+}
+
+function stopPronunciationFlow(){
+  try { pronRecognition?.abort(); } catch {}
+  pronRecognition = null;
+  try { window.speechSynthesis?.cancel(); } catch {}
+}
+
+function listenForPronunciationAttempt(){
+  if (!currentPronDrill) return;
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    $("pronFeedback").textContent = tr("This browser does not support speech recognition. Use Chrome or Edge.");
+    return;
+  }
+  try { pronRecognition?.abort(); } catch {}
+  const recognition = new Recognition();
+  pronRecognition = recognition;
+  recognition.lang = vocabVoiceLocale(currentLearningLanguage);
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  $("pronFeedback").textContent = tr("Listening... repeat the sentence aloud now.");
+  recognition.onresult = (event) => {
+    const transcript = event.results?.[0]?.[0]?.transcript || "";
+    verifyPronunciationAttempt(transcript);
+  };
+  recognition.onerror = (event) => {
+    if (event.error === "aborted") return;
+    $("pronFeedback").textContent = tr("Speech recognition failed: {error}", {error:event.error});
+  };
+  recognition.onend = () => {
+    if (pronRecognition === recognition) pronRecognition = null;
+  };
+  try {
+    recognition.start();
+  } catch (e) {
+    $("pronFeedback").textContent = e.message;
+  }
+}
+
+function startAutoPronunciationFlow(){
+  if (!currentPronDrill) return;
+  stopPronunciationFlow();
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    listenForPronunciationAttempt();
+    return;
+  }
+  $("pronFeedback").textContent = tr("Playing sentence... listen closely.");
+  const u = new SpeechSynthesisUtterance(currentPronDrill.sentence);
+  u.lang = vocabVoiceLocale(currentLearningLanguage);
+  u.onend = () => listenForPronunciationAttempt();
+  u.onerror = () => listenForPronunciationAttempt();
+  window.speechSynthesis.speak(u);
 }
 
 async function startSession(cmd=null){
@@ -3263,22 +3509,30 @@ $("pronDrillBtn").onclick = async () => {
   try {
     const drill = await loadPronunciationDrill(true);
     const cmd = {type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:drill.sentence};
-    if (!sendCmd(cmd)) startSession(cmd);
+    if (!sendCmd(cmd)) startAutoPronunciationFlow();
   } catch (e) { showSessionAlert(e.message); }
 };
 async function verifyPronunciationAttempt(attempt){
   if (!currentPronDrill) await loadPronunciationDrill(true);
   const cleaned = (attempt || "").trim();
   if (!cleaned) {
-    $("pronFeedback").textContent = tr("No speech detected. Press Speak sentence and try again.");
+    $("pronFeedback").textContent = tr("No speech detected. Listening again...");
+    setTimeout(listenForPronunciationAttempt, 500);
     return;
   }
   pronAttempts += 1;
   $("pronFeedback").textContent = tr("Checking pronunciation...");
   try {
+    const lvl = +$("lvl").value;
     const res = await api("/api/pronunciation/check", {
       method: "POST",
-      body: JSON.stringify({ target_sentence: currentPronDrill.sentence, attempt: cleaned, pass_threshold: 90, learning_language:currentLearningLanguage }),
+      body: JSON.stringify({
+        target_sentence: currentPronDrill.sentence,
+        attempt: cleaned,
+        pass_threshold: 90,
+        learning_language: currentLearningLanguage,
+        level: lvl,
+      }),
     });
     $("pronStatePill").textContent = tr("Attempt {count} · Score {score}%", {count:pronAttempts, score:res.score});
     $("pronFeedback").textContent = `${res.passed ? tr("PERFECT — ") : tr("REPEAT — ")}${res.feedback}`;
@@ -3286,63 +3540,126 @@ async function verifyPronunciationAttempt(attempt){
       pronIndex += 1;
       loadErrors();
     } else {
-      sendCmd({type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:currentPronDrill.sentence});
       loadErrors();
+      if (!sendCmd({type:"pronunciation_drill", level:lvl, index:pronIndex, sentence:currentPronDrill.sentence})) {
+        setTimeout(listenForPronunciationAttempt, 1200);
+      }
     }
   } catch (e) {
     $("pronFeedback").textContent = e.message;
   }
 }
-
-$("pronListenBtn").onclick = () => {
-  if (!currentPronDrill) return;
-  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-    $("pronFeedback").textContent = tr("This browser does not support speech playback.");
-    return;
-  }
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(currentPronDrill.sentence);
-  u.lang = vocabVoiceLocale(currentLearningLanguage);
-  window.speechSynthesis.speak(u);
+$("pronNextBtn").onclick = async () => {
+  pronIndex += 1;
+  try {
+    const drill = await loadPronunciationDrill(true);
+    if (!sendCmd({type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:drill.sentence})) {
+      startAutoPronunciationFlow();
+    }
+  } catch (e) { showSessionAlert(e.message); }
 };
 
-$("pronSpeakBtn").onclick = async () => {
-  if (!currentPronDrill) {
-    try { await loadPronunciationDrill(true); } catch (e) { showSessionAlert(e.message); return; }
+async function loadGrammarTest(){
+  showSessionAlert("");
+  const lvl = +$("lvl").value;
+  $("grammarTestBox").classList.remove("hidden");
+  $("grammarTestPrompt").textContent = tr("Generating grammar test...");
+  $("grammarTestInstruction").textContent = "";
+  $("grammarTestOptions").innerHTML = "";
+  $("grammarTestTranscript").classList.add("hidden");
+  $("grammarTestTranscript").textContent = "";
+  $("grammarTestFeedback").textContent = "";
+  const data = await api(`/api/grammar-test/next?level=${lvl}&index=${grammarTestIndex}&learning_language=${currentLearningLanguage}`);
+  currentGrammarTest = data;
+  $("grammarTestStatePill").textContent = data.test_label || data.test_type;
+  $("grammarTestInstruction").textContent = data.instruction + (data.topic ? ` · ${data.topic}` : "");
+  $("grammarTestPrompt").textContent = data.prompt;
+  if (Array.isArray(data.options) && data.options.length) {
+    $("grammarTestOptions").innerHTML = data.options.map((opt) => `<span class="pill">${esc(opt)}</span>`).join("");
   }
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) {
-    $("pronFeedback").textContent = tr("This browser does not support speech recognition. Use Chrome or Edge.");
+  $("grammarTestFeedback").textContent = tr("Press Speak answer and say the full answer aloud.");
+}
+
+async function verifyGrammarTestAnswer(attempt){
+  if (!currentGrammarTest) return;
+  const cleaned = (attempt || "").trim();
+  if (!cleaned) {
+    $("grammarTestFeedback").textContent = tr("No speech detected. Press Speak answer and try again.");
     return;
   }
-  const btn = $("pronSpeakBtn");
+  const transcriptEl = $("grammarTestTranscript");
+  transcriptEl.classList.remove("hidden");
+  transcriptEl.innerHTML = `<span class="muted">${esc(tr("Your answer:"))}</span> <strong style="display:block;margin-top:4px;">${esc(cleaned)}</strong>`;
+  $("grammarTestFeedback").textContent = tr("Checking grammar...");
+  try {
+    const res = await api("/api/grammar-test/check", {
+      method: "POST",
+      body: JSON.stringify({
+        test_type: currentGrammarTest.test_type,
+        prompt: currentGrammarTest.prompt,
+        instruction: currentGrammarTest.instruction,
+        expected_answer: currentGrammarTest.expected_answer,
+        attempt: cleaned,
+        learning_language: currentLearningLanguage,
+        level: +$("lvl").value,
+      }),
+    });
+    $("grammarTestStatePill").textContent = `${currentGrammarTest.test_label} · ${res.score}%`;
+    const prefix = res.passed ? tr("CORRECT — ") : tr("NEEDS WORK — ");
+    const fixHtml = res.correction && !res.passed ? `<div class="fix" style="margin-top:4px;">${esc(res.correction)}</div>` : "";
+    $("grammarTestFeedback").innerHTML = `<strong>${esc(prefix)}${res.score}%</strong> · ${esc(res.explanation)}${fixHtml}`;
+    if (!res.passed) loadErrors();
+  } catch (e) {
+    $("grammarTestFeedback").textContent = e.message;
+  }
+}
+
+$("grammarTestBtn").onclick = async () => {
+  try {
+    grammarTestIndex += 1;
+    await loadGrammarTest();
+  } catch (e) { showSessionAlert(e.message); }
+};
+$("grammarTestNextBtn").onclick = async () => {
+  try {
+    grammarTestIndex += 1;
+    await loadGrammarTest();
+  } catch (e) { showSessionAlert(e.message); }
+};
+$("grammarTestSpeakBtn").onclick = () => {
+  if (!currentGrammarTest) return;
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    $("grammarTestFeedback").textContent = tr("This browser does not support speech recognition. Use Chrome or Edge.");
+    return;
+  }
+  try { grammarTestRecognition?.abort(); } catch {}
   const recognition = new Recognition();
+  grammarTestRecognition = recognition;
   recognition.lang = vocabVoiceLocale(currentLearningLanguage);
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
-  btn.disabled = true;
-  $("pronFeedback").textContent = tr("Listening... speak the sentence aloud.");
+  $("grammarTestSpeakBtn").disabled = true;
+  $("grammarTestFeedback").textContent = tr("Listening... say your answer aloud.");
   recognition.onresult = (event) => {
     const transcript = event.results?.[0]?.[0]?.transcript || "";
-    verifyPronunciationAttempt(transcript);
+    verifyGrammarTestAnswer(transcript);
   };
   recognition.onerror = (event) => {
-    $("pronFeedback").textContent = tr("Speech recognition failed: {error}", {error:event.error});
+    if (event.error !== "aborted") {
+      $("grammarTestFeedback").textContent = tr("Speech recognition failed: {error}", {error:event.error});
+    }
   };
   recognition.onend = () => {
-    btn.disabled = false;
+    $("grammarTestSpeakBtn").disabled = false;
+    if (grammarTestRecognition === recognition) grammarTestRecognition = null;
   };
   try {
     recognition.start();
   } catch (e) {
-    btn.disabled = false;
-    $("pronFeedback").textContent = e.message;
+    $("grammarTestSpeakBtn").disabled = false;
+    $("grammarTestFeedback").textContent = e.message;
   }
-};
-$("pronNextBtn").onclick = async () => {
-  pronIndex += 1;
-  const drill = await loadPronunciationDrill(true);
-  sendCmd({type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:drill.sentence});
 };
 $("errDrillBtn").onclick = () => {
   const cmd = {type:"error_drill", level:+$("lvl").value};
