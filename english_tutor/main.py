@@ -33,11 +33,11 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.7").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.8").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
-if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es"}:
+if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es", "pl"}:
     DEFAULT_UI_LANGUAGE = "en"
-LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish"}
+LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish", "pl": "Polish"}
 DEFAULT_LEARNING_LANGUAGE = (os.getenv("LEARNING_LANGUAGE") or "en").strip().lower()
 if DEFAULT_LEARNING_LANGUAGE not in LANGUAGE_NAMES:
     DEFAULT_LEARNING_LANGUAGE = "en"
@@ -1046,6 +1046,14 @@ def finish_vocabulary_test(
     }
 
 
+def get_band_key(level: int) -> str:
+    if level <= 3:
+        return "foundation"
+    if level <= 7:
+        return "intermediate"
+    return "advanced"
+
+
 def pick_pronunciation_drill(level: int, index: int = 0, learning_language: str = "en") -> dict:
     learning_language = normalize_language(learning_language)
     band_key = get_band_key(clamp_level(level, 5))
@@ -1065,6 +1073,7 @@ def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, lear
             "fr": "Aucun mot cible trouvé.",
             "de": "Keine Zielwörter gefunden.",
             "es": "No se encontraron palabras objetivo.",
+            "pl": "Nie znaleziono docelowych słów.",
         }[normalize_language(learning_language)]
 
     target_set = set(target_tokens)
@@ -1081,6 +1090,7 @@ def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, lear
         "fr": ("Correspondance presque parfaite. Vous pouvez passer à la phrase suivante.", "Répétez en faisant attention aux mots absents ou peu clairs : {words}.", "Répétez en soignant l’ordre des mots et l’accentuation."),
         "de": ("Fast perfekt. Sie können mit dem nächsten Satz weitermachen.", "Wiederholen Sie den Satz und achten Sie besonders auf diese fehlenden oder unklaren Wörter: {words}.", "Wiederholen Sie den Satz mit klarerer Wortfolge und Betonung."),
         "es": ("Casi perfecto. Puedes pasar a la siguiente frase.", "Repite la frase y presta atención a estas palabras que faltan o no están claras: {words}.", "Repite la frase con un orden más claro y mejor acentuación."),
+        "pl": ("Prawie idealnie. Możesz przejść do kolejnego zdania.", "Powtórz zdanie, zwracając uwagę na brakujące lub niewyraźne słowa: {words}.", "Powtórz zdanie z wyraźniejszą kolejnością słów i akcentem."),
     }
     good_note, missing_note, retry_note = notes[normalize_language(learning_language)]
     note = good_note if passed else missing_note.format(words=", ".join(missing[:4])) if missing else retry_note
@@ -1177,69 +1187,85 @@ def _safe_avg(values: list) -> float:
     return round(sum(values) / len(values), 1) if values else 0.0
 
 
-def _collect_admin_overview() -> dict:
+def _collect_admin_overview(scope_user_id: Optional[int] = None) -> dict:
     now = now_utc()
     cutoff_24h = (now - timedelta(hours=24)).isoformat()
     cutoff_7d = (now - timedelta(days=7)).isoformat()
     now_iso = now.isoformat()
     days = [(now - timedelta(days=i)).date().isoformat() for i in range(29, -1, -1)]
+    u_cond = "user_id = ?" if scope_user_id is not None else "1=1"
+    u_params = (scope_user_id,) if scope_user_id is not None else ()
 
     with get_db() as conn:
-        user_rows = conn.execute(
-            "SELECT id, username, created_at, last_seen_at FROM users ORDER BY id ASC"
-        ).fetchall()
-        min_user_id = user_rows[0]["id"] if user_rows else None
+        if scope_user_id is not None:
+            user_rows = conn.execute(
+                "SELECT id, username, created_at, last_seen_at FROM users WHERE id = ? ORDER BY id ASC",
+                (scope_user_id,),
+            ).fetchall()
+            min_user_id = None
+        else:
+            user_rows = conn.execute(
+                "SELECT id, username, created_at, last_seen_at FROM users ORDER BY id ASC"
+            ).fetchall()
+            min_user_id = user_rows[0]["id"] if user_rows else None
 
         active_sess_map = {
             r["user_id"]: r["cnt"]
             for r in conn.execute(
-                "SELECT user_id, COUNT(*) AS cnt FROM sessions WHERE expires_at > ? GROUP BY user_id",
-                (now_iso,),
+                f"SELECT user_id, COUNT(*) AS cnt FROM sessions WHERE expires_at > ? AND {u_cond} GROUP BY user_id",
+                (now_iso, *u_params),
             ).fetchall()
         }
 
         tutor_sess_by_user = {
             r["user_id"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id,
                        COUNT(*) AS cnt,
                        COALESCE(SUM(duration_sec), 0) AS total_sec,
                        COALESCE(SUM(drills_triggered), 0) AS drills
                 FROM tutor_sessions
+                WHERE {u_cond}
                 GROUP BY user_id
-                """
+                """,
+                u_params,
             ).fetchall()
         }
 
         err_by_user = {
             r["user_id"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id,
                        COUNT(*) AS total,
                        COALESCE(SUM(mastered), 0) AS mastered,
                        COALESCE(SUM(review_count), 0) AS reviews
                 FROM error_logs
+                WHERE {u_cond}
                 GROUP BY user_id
-                """
+                """,
+                u_params,
             ).fetchall()
         }
 
         vocab_by_user = {
             r["user_id"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id,
                        COALESCE(SUM(verified_checks), 0) AS checks,
                        COALESCE(AVG(mastery_score), 0) AS avg_mastery
                 FROM vocab_progress
+                WHERE {u_cond}
                 GROUP BY user_id
-                """
+                """,
+                u_params,
             ).fetchall()
         }
+        s_u_cond = "s.user_id = ?" if scope_user_id is not None else "1=1"
         vocabulary_test_rows = conn.execute(
-            """
+            f"""
             SELECT s.user_id, u.username, s.category_key, COUNT(*) AS tests,
                    COALESCE(SUM(s.correct), 0) AS correct,
                    COALESCE(SUM(s.total), 0) AS questions,
@@ -1247,42 +1273,44 @@ def _collect_admin_overview() -> dict:
                    MAX(s.completed_at) AS last_test_at
             FROM vocabulary_test_sessions s
             JOIN users u ON u.id = s.user_id
-            WHERE s.completed_at IS NOT NULL
+            WHERE s.completed_at IS NOT NULL AND {s_u_cond}
             GROUP BY s.user_id, s.category_key
             ORDER BY u.username, s.category_key
-            """
+            """,
+            u_params,
         ).fetchall()
         vocabulary_test_daily_rows = conn.execute(
-            """
+            f"""
             SELECT substr(completed_at, 1, 10) AS day, category_key,
                    COUNT(*) AS tests, SUM(correct) AS correct, SUM(total) AS questions,
                    COALESCE(SUM(duration_sec), 0) AS duration_sec
             FROM vocabulary_test_sessions
-            WHERE completed_at >= ? AND completed_at IS NOT NULL
+            WHERE completed_at >= ? AND completed_at IS NOT NULL AND {u_cond}
             GROUP BY day, category_key
             ORDER BY day, category_key
             """,
-            (days[0],),
+            (days[0], *u_params),
         ).fetchall()
 
         events_by_user = {
             r["user_id"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id,
                        COUNT(*) AS total,
                        SUM(CASE WHEN feature = 'pronunciation_check' THEN 1 ELSE 0 END) AS pron_checks,
                        SUM(CASE WHEN feature = 'pronunciation_check' AND detail LIKE 'passed:%' THEN 1 ELSE 0 END) AS pron_passed,
                        SUM(CASE WHEN feature IN ('grammar_drill','pronunciation_drill','error_drill','vocab_drill') THEN 1 ELSE 0 END) AS drills
                 FROM usage_events
-                WHERE user_id IS NOT NULL
+                WHERE user_id IS NOT NULL AND {u_cond}
                 GROUP BY user_id
-                """
+                """,
+                u_params,
             ).fetchall()
         }
 
         feature_rows = conn.execute(
-            """
+            f"""
             SELECT feature,
                    COUNT(*) AS count,
                    COUNT(DISTINCT user_id) AS unique_users,
@@ -1290,48 +1318,55 @@ def _collect_admin_overview() -> dict:
                    COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS users_7d,
                    MAX(created_at) AS last_used_at
             FROM usage_events
+            WHERE {u_cond}
             GROUP BY feature
             ORDER BY count DESC, feature ASC
             """,
-            (cutoff_7d, cutoff_7d),
+            (cutoff_7d, cutoff_7d, *u_params),
         ).fetchall()
 
         err_cat_rows = conn.execute(
-            """
+            f"""
             SELECT category,
                    COUNT(*) AS total,
                    COALESCE(SUM(mastered), 0) AS mastered
             FROM error_logs
+            WHERE {u_cond}
             GROUP BY category
             ORDER BY total DESC
-            """
+            """,
+            u_params,
         ).fetchall()
 
         err_lvl_rows = conn.execute(
-            """
+            f"""
             SELECT level, COUNT(*) AS count
             FROM error_logs
+            WHERE {u_cond}
             GROUP BY level
             ORDER BY level ASC
-            """
+            """,
+            u_params,
         ).fetchall()
 
         vocab_mod_rows = conn.execute(
-            """
+            f"""
             SELECT module_key,
                    COUNT(DISTINCT user_id) AS learners,
                    COALESCE(SUM(verified_checks), 0) AS total_checks,
                    COALESCE(AVG(mastery_score), 0) AS avg_mastery
             FROM vocab_progress
+            WHERE {u_cond}
             GROUP BY module_key
             ORDER BY total_checks DESC, module_key ASC
-            """
+            """,
+            u_params,
         ).fetchall()
 
         language_sessions = {
             r["learning_language"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT learning_language, COUNT(*) AS sessions,
                        COALESCE(SUM(duration_sec), 0) AS total_sec,
                        COALESCE(AVG(level), 0) AS avg_level,
@@ -1339,38 +1374,41 @@ def _collect_admin_overview() -> dict:
                        COALESCE(AVG(pronunciation_focus), 0) AS avg_pronunciation_focus,
                        COALESCE(SUM(drills_triggered), 0) AS drills,
                        COALESCE(SUM(errors_logged), 0) AS session_errors
-                FROM tutor_sessions GROUP BY learning_language
-                """
+                FROM tutor_sessions WHERE {u_cond} GROUP BY learning_language
+                """,
+                u_params,
             ).fetchall()
         }
         language_errors = {
             r["learning_language"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT learning_language, COUNT(*) AS total,
                        COALESCE(SUM(mastered), 0) AS mastered,
                        COALESCE(SUM(review_count), 0) AS reviews,
                        SUM(CASE WHEN category = 'grammar' THEN 1 ELSE 0 END) AS grammar_total,
                        SUM(CASE WHEN category = 'grammar' AND mastered = 1 THEN 1 ELSE 0 END) AS grammar_mastered
-                FROM error_logs GROUP BY learning_language
-                """
+                FROM error_logs WHERE {u_cond} GROUP BY learning_language
+                """,
+                u_params,
             ).fetchall()
         }
         language_vocab = {
             r["learning_language"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT learning_language, COUNT(DISTINCT user_id) AS learners,
                        COALESCE(SUM(verified_checks), 0) AS checks,
                        COALESCE(AVG(mastery_score), 0) AS avg_mastery
-                FROM vocab_progress GROUP BY learning_language
-                """
+                FROM vocab_progress WHERE {u_cond} GROUP BY learning_language
+                """,
+                u_params,
             ).fetchall()
         }
         language_events = {
             r["learning_language"]: dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT learning_language,
                        COUNT(DISTINCT user_id) AS learners,
                        SUM(CASE WHEN feature = 'pronunciation_check' THEN 1 ELSE 0 END) AS pron_checks,
@@ -1378,15 +1416,16 @@ def _collect_admin_overview() -> dict:
                        SUM(CASE WHEN feature = 'vocab_check' THEN 1 ELSE 0 END) AS vocab_events,
                        SUM(CASE WHEN feature = 'vocab_check' AND detail LIKE '%:passed:%' THEN 1 ELSE 0 END) AS vocab_passed,
                        SUM(CASE WHEN feature = 'error_review' THEN 1 ELSE 0 END) AS error_reviews
-                FROM usage_events WHERE learning_language IS NOT NULL
+                FROM usage_events WHERE learning_language IS NOT NULL AND {u_cond}
                 GROUP BY learning_language
-                """
+                """,
+                u_params,
             ).fetchall()
         }
         user_language_sessions = {
             (r["user_id"], r["learning_language"]): dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id, learning_language, COUNT(*) AS sessions,
                        COALESCE(SUM(duration_sec), 0) AS total_sec,
                        COALESCE(AVG(level), 0) AS avg_level,
@@ -1395,69 +1434,78 @@ def _collect_admin_overview() -> dict:
                        COALESCE(SUM(drills_triggered), 0) AS drills,
                        COALESCE(SUM(errors_logged), 0) AS session_errors
                 FROM tutor_sessions
+                WHERE {u_cond}
                 GROUP BY user_id, learning_language
-                """
+                """,
+                u_params,
             ).fetchall()
         }
         user_language_errors = {
             (r["user_id"], r["learning_language"]): dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id, learning_language, COUNT(*) AS total,
                        COALESCE(SUM(mastered), 0) AS mastered,
                        COALESCE(SUM(review_count), 0) AS reviews,
                        SUM(CASE WHEN category = 'grammar' THEN 1 ELSE 0 END) AS grammar_total,
                        SUM(CASE WHEN category = 'grammar' AND mastered = 1 THEN 1 ELSE 0 END) AS grammar_mastered
                 FROM error_logs
+                WHERE {u_cond}
                 GROUP BY user_id, learning_language
-                """
+                """,
+                u_params,
             ).fetchall()
         }
         user_language_vocab = {
             (r["user_id"], r["learning_language"]): dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id, learning_language,
                        COALESCE(SUM(verified_checks), 0) AS checks,
                        COALESCE(AVG(mastery_score), 0) AS avg_mastery
                 FROM vocab_progress
+                WHERE {u_cond}
                 GROUP BY user_id, learning_language
-                """
+                """,
+                u_params,
             ).fetchall()
         }
         user_language_events = {
             (r["user_id"], r["learning_language"]): dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT user_id, learning_language,
                        SUM(CASE WHEN feature = 'pronunciation_check' THEN 1 ELSE 0 END) AS pron_checks,
                        SUM(CASE WHEN feature = 'pronunciation_check' AND detail LIKE 'passed:%' THEN 1 ELSE 0 END) AS pron_passed,
                        SUM(CASE WHEN feature = 'error_review' THEN 1 ELSE 0 END) AS error_reviews
                 FROM usage_events
-                WHERE learning_language IS NOT NULL AND user_id IS NOT NULL
+                WHERE learning_language IS NOT NULL AND user_id IS NOT NULL AND {u_cond}
                 GROUP BY user_id, learning_language
-                """
+                """,
+                u_params,
             ).fetchall()
         }
         language_learner_rows = conn.execute(
-            """
-            SELECT learning_language, user_id FROM tutor_sessions
-            UNION SELECT learning_language, user_id FROM error_logs
-            UNION SELECT learning_language, user_id FROM vocab_progress
-            UNION SELECT learning_language, user_id FROM usage_events WHERE learning_language IS NOT NULL
-            """
+            f"""
+            SELECT learning_language, user_id FROM tutor_sessions WHERE {u_cond}
+            UNION SELECT learning_language, user_id FROM error_logs WHERE {u_cond}
+            UNION SELECT learning_language, user_id FROM vocab_progress WHERE {u_cond}
+            UNION SELECT learning_language, user_id FROM usage_events WHERE learning_language IS NOT NULL AND {u_cond}
+            """,
+            u_params * 4,
         ).fetchall()
         language_learners = {}
         for r in language_learner_rows:
             if r["learning_language"] and r["user_id"] is not None:
                 language_learners.setdefault(r["learning_language"], set()).add(r["user_id"])
         user_language_rows = conn.execute(
-            """
-            SELECT user_id, learning_language FROM tutor_sessions
-            UNION SELECT user_id, learning_language FROM error_logs
-            UNION SELECT user_id, learning_language FROM vocab_progress
-            UNION SELECT user_id, learning_language FROM usage_events WHERE learning_language IS NOT NULL
-            """
+            f"""
+            SELECT user_id, learning_language FROM tutor_sessions WHERE {u_cond}
+            UNION SELECT user_id, learning_language FROM error_logs WHERE {u_cond}
+            UNION SELECT user_id, learning_language FROM vocab_progress WHERE {u_cond}
+            UNION SELECT user_id, learning_language FROM usage_events WHERE learning_language IS NOT NULL AND {u_cond}
+            """,
+            u_params * 4,
         ).fetchall()
         user_languages = {}
         for r in user_language_rows:
@@ -1519,7 +1567,7 @@ def _collect_admin_overview() -> dict:
                 )
 
         level_rows = conn.execute(
-            """
+            f"""
             SELECT level, COUNT(*) AS sessions,
                    COALESCE(AVG(duration_sec), 0) AS avg_sec,
                    COALESCE(SUM(duration_sec), 0) AS total_sec,
@@ -1527,24 +1575,26 @@ def _collect_admin_overview() -> dict:
                    COALESCE(AVG(pronunciation_focus), 0) AS pronunciation_focus,
                    COALESCE(SUM(drills_triggered), 0) AS drills,
                    COALESCE(SUM(errors_logged), 0) AS errors
-            FROM tutor_sessions GROUP BY level ORDER BY level
-            """
+            FROM tutor_sessions WHERE {u_cond} GROUP BY level ORDER BY level
+            """,
+            u_params,
         ).fetchall()
         practice_rows = conn.execute(
-            """
+            f"""
             SELECT feature,
                    COUNT(*) AS attempts,
                    SUM(CASE WHEN detail LIKE 'passed:%' OR detail LIKE '%:passed:%' THEN 1 ELSE 0 END) AS passed,
                    COUNT(DISTINCT user_id) AS learners,
                    MAX(created_at) AS last_used_at
             FROM usage_events
-            WHERE feature IN ('vocab_check', 'pronunciation_check', 'error_review')
+            WHERE feature IN ('vocab_check', 'pronunciation_check', 'error_review') AND {u_cond}
             GROUP BY feature ORDER BY feature
-            """
+            """,
+            u_params,
         ).fetchall()
 
         daily_events_rows = conn.execute(
-            """
+            f"""
             SELECT substr(created_at, 1, 10) AS day,
                    COUNT(*) AS events,
                    COUNT(DISTINCT user_id) AS active_users,
@@ -1554,102 +1604,130 @@ def _collect_admin_overview() -> dict:
                    SUM(CASE WHEN feature = 'pronunciation_check' AND detail LIKE 'passed:%' THEN 1 ELSE 0 END) AS pronunciation_passed,
                    SUM(CASE WHEN feature = 'error_review' THEN 1 ELSE 0 END) AS error_reviews
             FROM usage_events
-            WHERE created_at >= ?
+            WHERE created_at >= ? AND {u_cond}
             GROUP BY day
             """,
-            (days[0],),
+            (days[0], *u_params),
         ).fetchall()
         daily_sessions_rows = conn.execute(
-            """
+            f"""
             SELECT substr(started_at, 1, 10) AS day,
                    COUNT(*) AS voice_sessions,
                    COALESCE(SUM(duration_sec), 0) AS voice_seconds,
                    COALESCE(SUM(drills_triggered), 0) AS session_drills
             FROM tutor_sessions
-            WHERE started_at >= ?
+            WHERE started_at >= ? AND {u_cond}
             GROUP BY day
             """,
-            (days[0],),
+            (days[0], *u_params),
         ).fetchall()
         daily_errors_rows = conn.execute(
-            """
+            f"""
             SELECT substr(created_at, 1, 10) AS day,
                    COUNT(*) AS errors_logged,
                    COALESCE(SUM(mastered), 0) AS errors_mastered
             FROM error_logs
-            WHERE created_at >= ?
+            WHERE created_at >= ? AND {u_cond}
             GROUP BY day
             """,
-            (days[0],),
+            (days[0], *u_params),
         ).fetchall()
         daily_language_sessions_rows = conn.execute(
-            """
+            f"""
             SELECT user_id, substr(started_at, 1, 10) AS day, learning_language,
                    COALESCE(SUM(duration_sec), 0) AS voice_seconds
             FROM tutor_sessions
-            WHERE started_at >= ?
+            WHERE started_at >= ? AND {u_cond}
             GROUP BY user_id, day, learning_language
             """,
-            (days[0],),
+            (days[0], *u_params),
         ).fetchall()
         daily_skill_event_rows = conn.execute(
-            """
+            f"""
             SELECT user_id, substr(created_at, 1, 10) AS day, learning_language, feature, detail
             FROM usage_events
             WHERE created_at >= ?
               AND learning_language IS NOT NULL
               AND feature IN ('vocab_check', 'pronunciation_check', 'error_review')
+              AND {u_cond}
             """,
-            (days[0],),
+            (days[0], *u_params),
         ).fetchall()
 
+        id_cond = "id = ?" if scope_user_id is not None else "1=1"
         totals_row = conn.execute(
-            """
+            f"""
             SELECT
-                (SELECT COUNT(*) FROM sessions WHERE expires_at > ?) AS active_sessions,
-                (SELECT COUNT(*) FROM tutor_sessions) AS total_voice_sessions,
-                (SELECT COUNT(*) FROM tutor_sessions WHERE ended_at IS NOT NULL) AS completed_voice_sessions,
-                (SELECT COUNT(*) FROM tutor_sessions WHERE started_at >= ?) AS voice_sessions_24h,
-                (SELECT COUNT(*) FROM tutor_sessions WHERE started_at >= ?) AS voice_sessions_7d,
-                (SELECT COALESCE(SUM(duration_sec), 0) FROM tutor_sessions) AS total_voice_sec,
-                (SELECT COALESCE(AVG(duration_sec), 0) FROM tutor_sessions WHERE duration_sec IS NOT NULL) AS avg_voice_sec,
-                (SELECT COALESCE(SUM(drills_triggered), 0) FROM tutor_sessions) AS total_drills,
-                (SELECT COUNT(*) FROM users WHERE created_at >= ?) AS registrations_7d,
-                (SELECT COUNT(*) FROM error_logs) AS total_errors,
-                (SELECT COALESCE(SUM(mastered), 0) FROM error_logs) AS mastered_errors,
-                (SELECT COALESCE(SUM(review_count), 0) FROM error_logs) AS total_error_reviews,
-                (SELECT COALESCE(SUM(verified_checks), 0) FROM vocab_progress) AS total_vocab_checks,
-                (SELECT COALESCE(AVG(mastery_score), 0) FROM vocab_progress) AS avg_vocab_mastery,
-                (SELECT COUNT(*) FROM usage_events) AS total_events,
-                (SELECT COUNT(*) FROM usage_events WHERE created_at >= ?) AS events_24h,
-                (SELECT COUNT(*) FROM usage_events WHERE created_at >= ?) AS events_7d,
-                (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check') AS pron_total,
-                (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check' AND detail LIKE 'passed:%') AS pron_passed
+                (SELECT COUNT(*) FROM sessions WHERE expires_at > ? AND {u_cond}) AS active_sessions,
+                (SELECT COUNT(*) FROM tutor_sessions WHERE {u_cond}) AS total_voice_sessions,
+                (SELECT COUNT(*) FROM tutor_sessions WHERE ended_at IS NOT NULL AND {u_cond}) AS completed_voice_sessions,
+                (SELECT COUNT(*) FROM tutor_sessions WHERE started_at >= ? AND {u_cond}) AS voice_sessions_24h,
+                (SELECT COUNT(*) FROM tutor_sessions WHERE started_at >= ? AND {u_cond}) AS voice_sessions_7d,
+                (SELECT COALESCE(SUM(duration_sec), 0) FROM tutor_sessions WHERE {u_cond}) AS total_voice_sec,
+                (SELECT COALESCE(AVG(duration_sec), 0) FROM tutor_sessions WHERE duration_sec IS NOT NULL AND {u_cond}) AS avg_voice_sec,
+                (SELECT COALESCE(SUM(drills_triggered), 0) FROM tutor_sessions WHERE {u_cond}) AS total_drills,
+                (SELECT COUNT(*) FROM users WHERE created_at >= ? AND {id_cond}) AS registrations_7d,
+                (SELECT COUNT(*) FROM error_logs WHERE {u_cond}) AS total_errors,
+                (SELECT COALESCE(SUM(mastered), 0) FROM error_logs WHERE {u_cond}) AS mastered_errors,
+                (SELECT COALESCE(SUM(review_count), 0) FROM error_logs WHERE {u_cond}) AS total_error_reviews,
+                (SELECT COALESCE(SUM(verified_checks), 0) FROM vocab_progress WHERE {u_cond}) AS total_vocab_checks,
+                (SELECT COALESCE(AVG(mastery_score), 0) FROM vocab_progress WHERE {u_cond}) AS avg_vocab_mastery,
+                (SELECT COUNT(*) FROM usage_events WHERE {u_cond}) AS total_events,
+                (SELECT COUNT(*) FROM usage_events WHERE created_at >= ? AND {u_cond}) AS events_24h,
+                (SELECT COUNT(*) FROM usage_events WHERE created_at >= ? AND {u_cond}) AS events_7d,
+                (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check' AND {u_cond}) AS pron_total,
+                (SELECT COUNT(*) FROM usage_events WHERE feature = 'pronunciation_check' AND detail LIKE 'passed:%' AND {u_cond}) AS pron_passed
             """,
-            (now_iso, cutoff_24h, cutoff_7d, cutoff_7d, cutoff_24h, cutoff_7d),
+            (
+                now_iso, *u_params,
+                *u_params,
+                *u_params,
+                cutoff_24h, *u_params,
+                cutoff_7d, *u_params,
+                *u_params,
+                *u_params,
+                *u_params,
+                cutoff_7d, *u_params,
+                *u_params,
+                *u_params,
+                *u_params,
+                *u_params,
+                *u_params,
+                *u_params,
+                cutoff_24h, *u_params,
+                cutoff_7d, *u_params,
+                *u_params,
+                *u_params,
+            ),
         ).fetchone()
 
+        ts_u_cond = "ts.user_id = ?" if scope_user_id is not None else "1=1"
         recent_sess_rows = conn.execute(
-            """
+            f"""
             SELECT ts.id, u.username, ts.level, ts.grammar_focus, ts.pronunciation_focus, ts.learning_language,
                    ts.drills_triggered, ts.errors_logged, ts.audio_chunks_in, ts.audio_chunks_out,
                    ts.started_at, ts.ended_at, ts.duration_sec
             FROM tutor_sessions ts
             JOIN users u ON u.id = ts.user_id
+            WHERE {ts_u_cond}
             ORDER BY ts.id DESC
             LIMIT 25
-            """
+            """,
+            u_params,
         ).fetchall()
 
+        e_u_cond = "e.user_id = ?" if scope_user_id is not None else "1=1"
         recent_evt_rows = conn.execute(
-            """
+            f"""
             SELECT e.id, COALESCE(u.username, '(deleted)') AS username,
                    e.feature, e.detail, e.duration_sec, e.created_at, e.learning_language
             FROM usage_events e
             LEFT JOIN users u ON u.id = e.user_id
+            WHERE {e_u_cond}
             ORDER BY e.id DESC
             LIMIT 50
-            """
+            """,
+            u_params,
         ).fetchall()
 
     users_out = []
@@ -2070,6 +2148,13 @@ def admin_overview(admin: dict = Depends(require_admin)) -> dict:
     return _collect_admin_overview()
 
 
+@app.get("/api/stats/overview")
+def user_stats_overview(user: dict = Depends(require_user)) -> dict:
+    overview = _collect_admin_overview(scope_user_id=user["id"])
+    overview["system"] = None
+    return overview
+
+
 @app.get("/api/admin/export.csv")
 def admin_export_csv(admin: dict = Depends(require_admin)) -> PlainTextResponse:
     overview = _collect_admin_overview()
@@ -2252,7 +2337,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v17";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v23";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2269,15 +2354,18 @@ PWA_HTML = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <title>English Tutor</title>
   <style>
     :root { color-scheme: dark; --bg:#0f172a; --panel:#1e293b; --line:#334155; --accent:#38bdf8; --muted:#94a3b8; }
     * { box-sizing: border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:radial-gradient(750px 360px at 100% -10%,rgba(56,189,248,.14),transparent 65%),radial-gradient(600px 320px at -15% 28%,rgba(99,102,241,.12),transparent 70%),var(--bg); color:#f8fafc; padding:28px 36px; max-width:1600px; margin-inline:auto; min-height:100vh; }
+    html { -webkit-text-size-adjust:100%; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; background:radial-gradient(750px 360px at 100% -10%,rgba(56,189,248,.14),transparent 65%),radial-gradient(600px 320px at -15% 28%,rgba(99,102,241,.12),transparent 70%),var(--bg); color:#f8fafc; padding:28px 36px; max-width:1600px; margin-inline:auto; min-height:100vh; min-height:100dvh; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
     .between { justify-content:space-between; }
+    button, input, select, summary, a, label { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
     button, input, select { border-radius:12px; border:1px solid #334155; padding:11px 13px; font-size:14px; background:#1e293b; color:#f8fafc; }
     button { border:0; background:#38bdf8; color:#0f172a; font-weight:650; cursor:pointer; transition:transform .16s ease,filter .16s ease,box-shadow .16s ease; }
     button:hover:not(:disabled) { filter:brightness(1.08); transform:translateY(-1px); }
@@ -2287,8 +2375,14 @@ PWA_HTML = """<!doctype html>
     button.stop { background:#ef4444; color:#fff; }
     button.good { background:#22c55e; color:#052e16; }
     button:focus-visible, summary:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid rgba(56,189,248,.7); outline-offset:2px; }
-    .tabs button { background:#1e293b; color:#cbd5e1; border:1px solid #334155; }
+    input[type="range"] { -webkit-appearance:none; appearance:none; background:transparent; border:0; padding:6px 0; height:32px; cursor:pointer; }
+    input[type="range"]::-webkit-slider-runnable-track { height:6px; border-radius:999px; background:#0f172a; border:1px solid #334155; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:22px; height:22px; border-radius:50%; background:#38bdf8; border:2px solid #e0f2fe; margin-top:-9px; box-shadow:0 2px 10px rgba(56,189,248,.45); }
+    input[type="range"]::-moz-range-track { height:6px; border-radius:999px; background:#0f172a; border:1px solid #334155; }
+    input[type="range"]::-moz-range-thumb { width:22px; height:22px; border-radius:50%; background:#38bdf8; border:2px solid #e0f2fe; box-shadow:0 2px 10px rgba(56,189,248,.45); }
+    .tabs button { display:inline-flex; align-items:center; justify-content:center; gap:7px; background:#1e293b; color:#cbd5e1; border:1px solid #334155; }
     .tabs button.active { background:#38bdf8; color:#0f172a; border-color:#38bdf8; box-shadow:0 6px 20px rgba(56,189,248,.18); }
+    .tab-icon { width:18px; height:18px; flex:none; }
     .panel, .card { background:rgba(30,41,59,.92); border:1px solid #334155; border-radius:16px; padding:14px; margin-bottom:12px; box-shadow:0 8px 28px rgba(2,6,23,.12); }
     .pill { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; font-size:12px; background:#0f172a; color:#cbd5e1; border:1px solid #334155; }
     .pill.live { color:#4ade80; border-color:#166534; }
@@ -2332,6 +2426,7 @@ PWA_HTML = """<!doctype html>
     .badge-admin { color:#fbbf24; border-color:#92400e; }
     .badge-warn { color:#fca5a5; border-color:#991b1b; }
     .hidden { display:none; }
+    body.learner-mode .admin-only { display:none !important; }
     .language-picker { display:block; margin-bottom:8px; }
     .language-picker.hidden { display:none; }
     .language-picker label { color:#94a3b8; font-size:13px; }
@@ -2366,6 +2461,8 @@ PWA_HTML = """<!doctype html>
     .lesson-settings { margin-top:10px; }
     .lesson-settings > summary { display:flex; align-items:center; justify-content:space-between; gap:12px; }
     .lesson-settings > summary::after { margin-left:auto; }
+    .tutor-feed { display:flex; flex-direction:column; gap:10px; }
+    .tutor-feed > .panel, .tutor-feed > .disclosure, .tutor-feed > .err-banner { margin-bottom:0; }
     .lesson-settings #lvlLbl { color:#7dd3fc; font-size:13px; font-weight:500; text-align:right; }
     .live-corrections { margin-top:18px; }
     .live-corrections > summary { font-size:18px; font-weight:700; margin-bottom:0; }
@@ -2373,10 +2470,11 @@ PWA_HTML = """<!doctype html>
     .transcript-details { margin-top:18px; }
     .admin-summary { margin-top:8px; }
     .vocab-test-category-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-    .vocab-test-category { display:flex; align-items:flex-start; gap:10px; padding:12px; background:#0f172a; border:1px solid #334155; border-radius:12px; }
-    .vocab-test-category input { width:18px; height:18px; margin:2px 0 0; flex:none; }
+    .vocab-test-category { display:flex; align-items:flex-start; gap:10px; padding:12px; background:#0f172a; border:1px solid #334155; border-radius:12px; cursor:pointer; transition:border-color .16s ease,background .16s ease; }
+    .vocab-test-category:has(input:checked) { border-color:rgba(56,189,248,.55); background:rgba(14,165,233,.08); }
+    .vocab-test-category input { width:20px; height:20px; margin:2px 0 0; flex:none; accent-color:#38bdf8; }
     .vocab-test-question-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-    .vocab-test-question { padding:12px; background:#0f172a; border:1px solid #334155; border-radius:12px; }
+    .vocab-test-question { padding:14px; background:#0f172a; border:1px solid #334155; border-radius:14px; }
     .vocab-test-prompt { min-height:130px; display:flex; flex-direction:column; justify-content:center; gap:12px; }
     .vocab-test-voice-controls { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
     .test-result-good { border-color:#166534; }
@@ -2388,13 +2486,63 @@ PWA_HTML = """<!doctype html>
     @keyframes voice-wave { from { transform:scaleY(.5); } to { transform:scaleY(1.65); } }
     @keyframes orb-pulse { 0% { transform:scale(.92); opacity:.75; } 80%,100% { transform:scale(1.28); opacity:0; } }
     @media (max-width:900px) {
-      body { padding:12px; }
+      html, body { height:100%; overflow:hidden; }
+      body { display:flex; flex-direction:column; height:100dvh; padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+      body.admin-mode { padding:12px; height:auto; min-height:100dvh; overflow:auto; }
       body.admin-mode #authBox, body.admin-mode #appBox { display:none !important; }
-      body.admin-mode .desktop-notice { display:flex; min-height:calc(100vh - 24px); margin:0 auto; }
+      body.admin-mode .desktop-notice { display:flex; min-height:calc(100dvh - 24px); margin:0 auto; }
+      #authBox:not(.hidden) { margin:auto !important; width:100%; max-height:calc(100dvh - 24px); overflow-y:auto; }
+      #appBox:not(.hidden) { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; width:100%; overflow:hidden; gap:clamp(6px,1.1dvh,10px); }
+      input, select { font-size:16px; min-height:44px; }
+      button { min-height:42px; }
+      .panel, .card { border-radius:16px; }
+      .disclosure { padding:clamp(9px,1.3dvh,12px) 14px; border-radius:14px; }
+      .disclosure > summary { font-size:clamp(13px,3.4vw,15px); min-height:22px; display:flex; align-items:center; justify-content:space-between; }
+      .disclosure > summary::after { float:none; margin-left:auto; }
+      .app-header { order:1; flex:none; margin-bottom:0; border-radius:16px; padding:8px 12px !important; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+      .app-header #profileBtn, .app-header #logoutBtn { min-height:34px; padding:6px 12px; font-size:13px; border-radius:10px; }
+      #tab-tutor:not(.hidden) { order:3; flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:clamp(8px,1.2dvh,12px); overflow:hidden; }
+      #tab-tutor #voiceHero { flex:none; }
+      #tab-tutor .tutor-feed { flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-y:contain; display:flex; flex-direction:column; gap:clamp(6px,1.1dvh,10px); padding-bottom:2px; }
+      #tab-tutor .tutor-tools, #tab-tutor .live-corrections, #tab-tutor .transcript-details { flex:none; margin:0; }
+      #tab-tutor .live-corrections > summary { font-size:clamp(14px,3.6vw,16px); font-weight:650; }
+      #tab-errors:not(.hidden) { order:3; flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+      #tab-errors > .panel { flex:none; margin-bottom:0; }
+      #errorHistory { flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-y:contain; padding-right:2px; }
+      #tab-vocabtest:not(.hidden), #tab-admin:not(.hidden), #tab-profile:not(.hidden), #adminAccessDenied:not(.hidden) { order:3; flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-y:contain; }
+      .tabs:not(.hidden) { order:99; flex:none; margin:0; padding:6px 4px 0; background:rgba(15,23,42,.92); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border-top:1px solid rgba(148,163,184,.18); border-radius:16px 16px 0 0; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:6px; }
+      .tabs.hidden { display:none; }
+      .tabs button { flex-direction:column; gap:3px; padding:7px 4px; border-radius:12px; font-size:11px; font-weight:600; line-height:1.15; min-height:50px; border:1px solid transparent; background:transparent; color:#94a3b8; }
+      .tabs button.active { background:rgba(56,189,248,.16); color:#7dd3fc; border-color:rgba(56,189,248,.35); box-shadow:none; }
+      .tab-icon { width:20px; height:20px; }
       .language-settings-grid { grid-template-columns:1fr; }
       .vocab-test-category-grid,.vocab-test-question-grid { grid-template-columns:1fr; }
       #tab-vocabtest .row { align-items:stretch; }
-      #tab-vocabtest button { min-height:46px; }
+      #tab-vocabtest button { min-height:44px; }
+      #errorHistory .card .row:last-child { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    }
+    @media (max-width:640px) {
+      #authBox { padding:20px 16px !important; }
+      #authBox .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+      #authBox button { min-height:46px; width:100%; }
+      .session-hero { flex:none; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:clamp(14px,2.5dvh,22px) 16px; gap:clamp(8px,1.5dvh,14px); border-radius:20px; }
+      .voice-orb { width:clamp(62px,11dvh,92px); height:clamp(62px,11dvh,92px); flex:none; }
+      .session-copy { width:100%; }
+      .session-copy strong { font-size:clamp(17px,4.5vw,21px); margin-bottom:2px; }
+      .session-copy .muted { font-size:clamp(12px,3.2vw,14px); margin-bottom:clamp(10px,1.6dvh,14px); }
+      .session-start { width:100%; min-width:0; min-height:clamp(44px,6.2dvh,52px); font-size:15px; border-radius:14px; }
+      .tutor-tools .row { display:grid; grid-template-columns:1fr; gap:8px; }
+      .tutor-tools .row button { width:100%; min-height:44px; }
+      #pronAttempt { width:100%; min-width:0 !important; flex:1 1 100% !important; }
+      #pronCheckBtn, #pronNextBtn { flex:1 1 calc(50% - 4px); min-height:44px; }
+      #tab-vocabtest h1 { font-size:20px !important; }
+      .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+      .two-col { grid-template-columns:1fr; }
+      .vocab-test-voice-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+      #cancelVocabTestBtn { grid-column:1 / -1; }
+      .spark { gap:2px; }
+      .spark-lbl { display:none; }
+      .spark-col:first-child .spark-lbl, .spark-col:nth-child(5n) .spark-lbl, .spark-col:last-child .spark-lbl { display:block; font-size:9px; white-space:nowrap; }
     }
     @media (prefers-reduced-motion: reduce) {
       *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
@@ -2435,30 +2583,17 @@ PWA_HTML = """<!doctype html>
         <span id="statusPill" class="pill hidden" data-i18n="Ready">Ready</span>
         <span id="duePill" class="pill hidden">0 due errors</span>
       </div>
-      <button id="logoutBtn" class="secondary" type="button" data-i18n="Logout">Logout</button>
-    </div>
-
-    <details id="languageSettings" class="language-picker disclosure hidden">
-      <summary data-i18n="Language settings">Language settings</summary>
-      <div class="language-settings-grid">
-        <label for="languageSelect"><span data-i18n="Language">Language</span>
-          <select id="languageSelect" aria-label="Language" data-i18n-aria-label="Language">
-            <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
-          </select>
-        </label>
-        <label for="learningLanguageSelect"><span data-i18n="Learning language">Learning language</span>
-          <select id="learningLanguageSelect" aria-label="Learning language" data-i18n-aria-label="Learning language">
-            <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option>
-          </select>
-        </label>
+      <div class="row" style="margin:0;">
+        <button id="profileBtn" class="secondary" type="button" data-i18n="Profile">Profile</button>
+        <button id="logoutBtn" class="secondary" type="button" data-i18n="Logout">Logout</button>
       </div>
-    </details>
+    </div>
 
     <nav class="row tabs hidden" aria-label="Main navigation">
       <button data-tab="tutor" class="active" type="button" aria-current="page"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3a3 3 0 0 0 3 3h1v-6H6"/><path d="M12 3a7 7 0 0 1 7 7v3a3 3 0 0 1-3 3h-1v-6h3"/><path d="M9 19h6"/></svg><span data-i18n="Tutor">Tutor</span></button>
       <button data-tab="errors" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="Errors & Drills">Errors & Drills</span></button>
       <button data-tab="vocabtest" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="m8 10 2 2 4-4M8 16h8"/></svg><span data-i18n="Vocabulary Test">Vocabulary Test</span></button>
-      <button id="adminTabBtn" data-tab="admin" class="hidden" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span data-i18n="Admin">Admin</span></button>
+      <button id="adminTabBtn" data-tab="admin" class="hidden" type="button"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span id="adminTabLabel" data-i18n="Stats">Stats</span></button>
     </nav>
 
     <section id="tab-tutor" class="hidden">
@@ -2470,19 +2605,75 @@ PWA_HTML = """<!doctype html>
           <button id="toggleBtn" class="session-start" type="button" data-i18n="Start Session">Start Session</button>
         </div>
       </div>
-      <details class="disclosure tutor-tools">
-        <summary data-i18n="More practice">More practice</summary>
-        <div class="row" style="margin:12px 0 0;">
-          <button id="drillBtn" class="secondary" type="button" data-i18n="Grammar Drill">Grammar Drill</button>
-          <button id="pronDrillBtn" class="secondary" type="button" data-i18n="Perfect Pronunciation">Perfect Pronunciation</button>
-          <button id="errDrillBtn" class="secondary" type="button" data-i18n="Eliminate Errors Drill">Eliminate Errors Drill</button>
-          <button id="openVocabTestBtn" class="secondary" type="button" data-i18n="Configure Vocabulary Test">Configure Vocabulary Test</button>
-          <button id="clearLiveBtn" class="secondary" type="button" data-i18n="Clear Live Fixes">Clear Live Fixes</button>
+
+      <div class="tutor-feed">
+        <div id="sessionAlert" class="err-banner hidden"></div>
+
+        <div id="pronBox" class="panel hidden">
+          <div class="row between" style="margin-bottom:6px;">
+            <strong data-i18n="Perfect Pronunciation Loop (Repeat Until Perfect)">Perfect Pronunciation Loop (Repeat Until Perfect)</strong>
+            <span id="pronStatePill" class="pill">Attempt 0 · Target 90%</span>
+          </div>
+          <div id="pronSentence" style="font-size:17px;font-weight:600;color:#f8fafc;"></div>
+          <div id="pronIpa" class="ipa"></div>
+          <div id="pronFocus" class="muted" style="margin-top:4px;"></div>
+          <div class="row" style="margin-top:10px;margin-bottom:6px;">
+            <input id="pronAttempt" data-i18n-placeholder="Type or paste what you said to verify..." placeholder="Type or paste what you said to verify..." style="flex:1;min-width:200px;" />
+            <button id="pronCheckBtn" type="button" data-i18n="Verify Attempt">Verify Attempt</button>
+            <button id="pronNextBtn" class="secondary" type="button" data-i18n="Next Sentence">Next Sentence</button>
+          </div>
+          <div id="pronFeedback" class="muted" data-i18n="Repeat the sentence aloud (and/or verify) until it reaches 90%+.">Repeat the sentence aloud (and/or verify) until it reaches 90%+.</div>
         </div>
-      </details>
-      <details class="panel lesson-settings">
-        <summary><span data-i18n="Lesson settings">Lesson settings</span><span id="lvlLbl">5 · B1 · Intermediate</span></summary>
-        <div class="slider-grid" style="margin-top:14px;">
+
+        <details class="disclosure tutor-tools">
+          <summary data-i18n="More practice">More practice</summary>
+          <div class="row" style="margin:12px 0 0;">
+            <button id="drillBtn" class="secondary" type="button" data-i18n="Grammar Drill">Grammar Drill</button>
+            <button id="pronDrillBtn" class="secondary" type="button" data-i18n="Perfect Pronunciation">Perfect Pronunciation</button>
+            <button id="errDrillBtn" class="secondary" type="button" data-i18n="Eliminate Errors Drill">Eliminate Errors Drill</button>
+            <button id="openVocabTestBtn" class="secondary" type="button" data-i18n="Configure Vocabulary Test">Configure Vocabulary Test</button>
+            <button id="clearLiveBtn" class="secondary" type="button" data-i18n="Clear Live Fixes">Clear Live Fixes</button>
+          </div>
+        </details>
+
+        <details id="liveFixDetails" class="disclosure live-corrections">
+          <summary data-i18n="Live Corrections">Live Corrections</summary>
+          <div id="liveFixes" style="margin-top:12px;"><p class="muted" data-i18n="Corrections from your current session will appear here without interrupting speech.">Corrections from your current session will appear here without interrupting speech.</p></div>
+        </details>
+
+        <details class="disclosure transcript-details">
+          <summary data-i18n="Session transcript">Session transcript</summary>
+          <pre id="log" style="margin-top:12px;"></pre>
+        </details>
+      </div>
+    </section>
+
+    <section id="tab-profile" class="hidden">
+      <div class="row between panel" style="padding:10px 14px;">
+        <button id="profileBackBtn" class="secondary" type="button" data-i18n="Back">Back</button>
+        <strong data-i18n="Profile">Profile</strong>
+      </div>
+      <div class="panel">
+        <strong style="display:block;margin-bottom:4px;" data-i18n="Language settings">Language settings</strong>
+        <div class="language-settings-grid">
+          <label for="languageSelect"><span data-i18n="Interface language">Interface language</span>
+            <select id="languageSelect" aria-label="Interface language" data-i18n-aria-label="Interface language">
+              <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option><option value="pl">Polski</option>
+            </select>
+          </label>
+          <label for="learningLanguageSelect"><span data-i18n="Learning language">Learning language</span>
+            <select id="learningLanguageSelect" aria-label="Learning language" data-i18n-aria-label="Learning language">
+              <option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option><option value="pl">Polski</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="panel lesson-settings" style="margin-top:0;">
+        <div class="row between" style="margin-bottom:10px;">
+          <strong data-i18n="Lesson settings">Lesson settings</strong>
+          <span id="lvlLbl">5 · B1 · Intermediate</span>
+        </div>
+        <div class="slider-grid">
           <div>
             <div class="slider-top"><strong data-i18n="Teaching Level">Teaching Level</strong></div>
             <input id="lvl" type="range" min="1" max="10" value="5" style="width:100%" />
@@ -2496,35 +2687,7 @@ PWA_HTML = """<!doctype html>
             <input id="pr" type="range" min="1" max="10" value="6" style="width:100%" />
           </div>
         </div>
-      </details>
-
-      <div id="pronBox" class="panel hidden">
-        <div class="row between" style="margin-bottom:6px;">
-          <strong data-i18n="Perfect Pronunciation Loop (Repeat Until Perfect)">Perfect Pronunciation Loop (Repeat Until Perfect)</strong>
-          <span id="pronStatePill" class="pill">Attempt 0 · Target 90%</span>
-        </div>
-        <div id="pronSentence" style="font-size:17px;font-weight:600;color:#f8fafc;"></div>
-        <div id="pronIpa" class="ipa"></div>
-        <div id="pronFocus" class="muted" style="margin-top:4px;"></div>
-        <div class="row" style="margin-top:10px;margin-bottom:6px;">
-          <input id="pronAttempt" data-i18n-placeholder="Type or paste what you said to verify..." placeholder="Type or paste what you said to verify..." style="flex:1;min-width:200px;" />
-          <button id="pronCheckBtn" type="button" data-i18n="Verify Attempt">Verify Attempt</button>
-          <button id="pronNextBtn" class="secondary" type="button" data-i18n="Next Sentence">Next Sentence</button>
-        </div>
-        <div id="pronFeedback" class="muted" data-i18n="Repeat the sentence aloud (and/or verify) until it reaches 90%+.">Repeat the sentence aloud (and/or verify) until it reaches 90%+.</div>
       </div>
-
-      <div id="sessionAlert" class="err-banner hidden" style="margin-bottom:12px;"></div>
-
-      <details id="liveFixDetails" class="disclosure live-corrections">
-        <summary data-i18n="Live Corrections">Live Corrections</summary>
-        <div id="liveFixes" style="margin-top:12px;"><p class="muted" data-i18n="Corrections from your current session will appear here without interrupting speech.">Corrections from your current session will appear here without interrupting speech.</p></div>
-      </details>
-
-      <details class="disclosure transcript-details">
-        <summary data-i18n="Session transcript">Session transcript</summary>
-        <pre id="log" style="margin-top:12px;"></pre>
-      </details>
     </section>
 
     <section id="tab-errors" class="hidden">
@@ -2604,13 +2767,13 @@ PWA_HTML = """<!doctype html>
     <section id="tab-admin" class="hidden">
       <div class="row between panel" style="padding:10px 14px;">
         <div class="row" style="margin:0;">
-          <strong data-i18n="Admin Dashboard">Admin Dashboard</strong>
-          <span id="adminSysPill" class="pill" data-i18n="Loading...">Loading...</span>
+          <strong id="tabAdminTitle" data-i18n="Admin Dashboard">Admin Dashboard</strong>
+          <span id="adminSysPill" class="pill admin-only" data-i18n="Loading...">Loading...</span>
         </div>
         <div class="row" style="margin:0;">
           <button id="refreshAdminBtn" class="secondary" type="button" data-i18n="Reload">Reload</button>
           <label class="muted"><input id="adminAutoRefresh" type="checkbox" /> <span data-i18n="Auto (30s)">Auto (30s)</span></label>
-          <a id="exportAdminCsvLink" href="api/admin/export.csv" style="text-decoration:none;"><button class="secondary" type="button" data-i18n="Export Users CSV">Export Users CSV</button></a>
+          <a id="exportAdminCsvLink" class="admin-only" href="api/admin/export.csv" style="text-decoration:none;"><button class="secondary" type="button" data-i18n="Export Users CSV">Export Users CSV</button></a>
         </div>
       </div>
       <div id="adminAlert" class="err-banner hidden" style="margin-bottom:12px;"></div>
@@ -2641,7 +2804,7 @@ PWA_HTML = """<!doctype html>
         </div>
         <div id="adminVocabularyTestTrend"></div>
         <div class="table-wrap" id="adminVocabularyTestCategories"></div>
-        <details style="margin-top:12px;">
+        <details class="admin-only" style="margin-top:12px;">
           <summary class="muted" data-i18n="Learner category details">Learner category details</summary>
           <div class="table-wrap" id="adminVocabularyTestUsers" style="margin-top:10px;"></div>
         </details>
@@ -2675,7 +2838,7 @@ PWA_HTML = """<!doctype html>
         <div id="adminLearningProgress" class="two-col"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel admin-only">
         <div class="row between" style="margin-bottom:10px;">
           <div>
             <strong data-i18n="Per-user learning details">Per-user learning details</strong>
@@ -2704,7 +2867,7 @@ PWA_HTML = """<!doctype html>
         </div>
       </div>
 
-      <div class="panel">
+      <div class="panel admin-only">
         <div class="row between" style="margin-bottom:8px;"><strong data-i18n="All Users">All Users</strong><span id="adminUserCount" class="muted"></span></div>
         <div class="table-wrap" id="adminUsersTable"></div>
       </div>
@@ -2722,7 +2885,7 @@ PWA_HTML = """<!doctype html>
         <div class="table-wrap" id="adminEventsTable"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel admin-only">
         <strong style="display:block;margin-bottom:8px;" data-i18n="System Info">System Info</strong>
         <div id="adminSystemInfo" class="muted"></div>
       </div>
@@ -2735,21 +2898,22 @@ const LEVEL_MAP = {
   4:"A2+ · Lower Intermediate", 5:"B1 · Intermediate", 6:"B1+ · Upper-Intermediate",
   7:"B2 · Strong B2", 8:"B2+/C1 · Advanced", 9:"C1 · Fluent / Academic", 10:"C2 · Near-Native"
 };
-const LANGUAGE_LABELS = {en:"English", fr:"Français", de:"Deutsch", es:"Español"};
+const LANGUAGE_LABELS = {en:"English", fr:"Français", de:"Deutsch", es:"Español", pl:"Polski"};
 const UI_TRANSLATIONS = __UI_TRANSLATIONS_JSON__;
 const DEFAULT_LANGUAGE = "__DEFAULT_UI_LANGUAGE__";
 const DEFAULT_LEARNING_LANGUAGE = "__DEFAULT_LEARNING_LANGUAGE__";
 const LANGUAGE_STORAGE_KEY = "english-tutor-ui-language";
 const LEARNING_LANGUAGE_STORAGE_KEY = "english-tutor-learning-language";
-let currentLanguage = ["en", "fr", "de", "es"].includes(localStorage.getItem(LANGUAGE_STORAGE_KEY))
+let currentLanguage = ["en", "fr", "de", "es", "pl"].includes(localStorage.getItem(LANGUAGE_STORAGE_KEY))
   ? localStorage.getItem(LANGUAGE_STORAGE_KEY)
   : DEFAULT_LANGUAGE;
-let currentLearningLanguage = ["en", "fr", "de", "es"].includes(localStorage.getItem(LEARNING_LANGUAGE_STORAGE_KEY))
+let currentLearningLanguage = ["en", "fr", "de", "es", "pl"].includes(localStorage.getItem(LEARNING_LANGUAGE_STORAGE_KEY))
   ? localStorage.getItem(LEARNING_LANGUAGE_STORAGE_KEY)
   : DEFAULT_LEARNING_LANGUAGE;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let ws=null, inCtx=null, playCtx=null, stream=null, proc=null, srcNode=null, nextTime=0, running=false, pendingCmd=null, hasLiveFix=false;
+let displayedUser=null, currentAdminDashboard=null, activeMainTab="tutor";
 let pronIndex=0, pronAttempts=0, currentPronDrill=null, adminTimer=null, adminLastEvents=[], adminVocabularyTestDailyRows=[];
 let vocabTestQueue=[], vocabTestIndex=0, vocabTestSessionId=null, vocabTestTimer=null, vocabTestStartedAt=0;
 let vocabTestQuestions=[], vocabTestQuestionIndex=0, vocabTestAnswers={}, vocabRecognition=null, vocabSpeechUtterance=null;
@@ -2780,6 +2944,8 @@ function applyLanguage() {
     $("pronFocus").textContent = `${tr("Focus")}: ${currentPronDrill.focus}`;
     $("pronStatePill").textContent = tr("Attempt {count} · Target 90%", {count:pronAttempts});
   }
+  if ($("adminTabLabel")) $("adminTabLabel").textContent = tr(currentAdminDashboard ? "Admin" : "Stats");
+  if ($("tabAdminTitle")) $("tabAdminTitle").textContent = tr(currentAdminDashboard ? "Admin Dashboard" : "Stats");
   if (!$("tab-admin").classList.contains("hidden")) loadAdmin();
 }
 
@@ -2847,10 +3013,10 @@ async function api(path, opts={}){
   return text ? JSON.parse(text) : {};
 }
 
-const TAB_NAMES = ["tutor", "errors", "vocabtest", "admin"];
-let displayedUser=null, currentAdminDashboard=null;
+const TAB_NAMES = ["tutor", "errors", "vocabtest", "admin", "profile"];
 
 function showTab(tab, scroll=false){
+  if (tab !== "profile") activeMainTab = tab;
   document.querySelectorAll(".tabs button").forEach((button) => {
     const active = button.dataset.tab === tab;
     button.classList.toggle("active", active);
@@ -2878,8 +3044,10 @@ function updateLoggedInView(force=false){
   currentAdminDashboard = showAdminDashboard;
   document.body.classList.toggle("admin-mode", showAdminDashboard);
   document.body.classList.toggle("learner-mode", !showAdminDashboard);
-  $("adminTabBtn").classList.toggle("hidden", !showAdminDashboard);
-  $("languageSettings").classList.toggle("hidden", showAdminDashboard);
+  $("adminTabBtn").classList.remove("hidden");
+  if ($("adminTabLabel")) $("adminTabLabel").textContent = tr(showAdminDashboard ? "Admin" : "Stats");
+  if ($("tabAdminTitle")) $("tabAdminTitle").textContent = tr(showAdminDashboard ? "Admin Dashboard" : "Stats");
+  if ($("profileBtn")) $("profileBtn").classList.toggle("hidden", showAdminDashboard);
   if (viewChanged){
     if (showAdminDashboard){
       document.querySelector(".tabs").classList.add("hidden");
@@ -2927,6 +3095,8 @@ async function submitAuth(mode){
 $("authForm").onsubmit = (e) => { e.preventDefault(); submitAuth("login"); };
 $("regBtn").onclick = () => submitAuth("register");
 $("logoutBtn").onclick = async () => { await api("/api/auth/logout", { method:"POST" }); location.reload(); };
+$("profileBtn").onclick = () => showTab("profile", true);
+$("profileBackBtn").onclick = () => showTab(activeMainTab || "tutor", true);
 
 document.querySelectorAll(".tabs button").forEach((button) => {
   button.onclick = () => showTab(button.dataset.tab, true);
@@ -3078,9 +3248,11 @@ $("drillBtn").onclick = () => {
   if (!sendCmd(cmd)) startSession(cmd);
 };
 $("pronDrillBtn").onclick = async () => {
-  const drill = await loadPronunciationDrill(true);
-  const cmd = {type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:drill.sentence};
-  if (!sendCmd(cmd)) startSession(cmd);
+  try {
+    const drill = await loadPronunciationDrill(true);
+    const cmd = {type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:drill.sentence};
+    if (!sendCmd(cmd)) startSession(cmd);
+  } catch (e) { showSessionAlert(e.message); }
 };
 $("pronCheckBtn").onclick = async () => {
   if (!currentPronDrill) await loadPronunciationDrill(true);
@@ -3243,7 +3415,7 @@ function vocabVoiceSupportError(){
 }
 
 function vocabVoiceLocale(language){
-  return {en:"en-US", fr:"fr-FR", de:"de-DE", es:"es-ES"}[language] || "en-US";
+  return {en:"en-US", fr:"fr-FR", de:"de-DE", es:"es-ES", pl:"pl-PL"}[language] || "en-US";
 }
 
 function speakVocabText(text, language, onend=()=>{}){
@@ -3345,8 +3517,10 @@ async function submitCurrentVocabTest(){
       <span class="pill">${esc(tr("Vocabulary level {level}/10", {level:result.level}))}</span>
       <span class="pill">${formatTestDuration(result.duration_sec)} ${tr("spent")}</span>
       <p class="muted">${esc(tr("Listen to your score and missed words."))}</p>
-      <button id="hearVocabTestResultsBtn" type="button">${esc(tr("Hear results"))}</button>
-      <button id="continueVocabTestBtn" type="button" style="margin-left:8px;">${esc(tr(vocabTestIndex + 1 < vocabTestQueue.length ? "Next category" : "Finish tests"))}</button>
+      <div class="row" style="margin-top:12px;margin-bottom:0;">
+        <button id="hearVocabTestResultsBtn" type="button">${esc(tr("Hear results"))}</button>
+        <button id="continueVocabTestBtn" type="button">${esc(tr(vocabTestIndex + 1 < vocabTestQueue.length ? "Next category" : "Finish tests"))}</button>
+      </div>
     </div>`;
     $("hearVocabTestResultsBtn").onclick = () => speakVocabTestResult(result);
     $("continueVocabTestBtn").onclick = () => {
@@ -3753,15 +3927,17 @@ async function loadAdmin(){
   const alertEl = $("adminAlert");
   alertEl.classList.add("hidden");
   try {
-    const d = await api("api/admin/overview");
+    const d = await api(currentAdminDashboard ? "api/admin/overview" : "api/stats/overview");
     const s = d.summary;
     const sys = d.system;
 
-    $("adminSysPill").textContent = `v${sys.app_version} · ${fmtBytes(sys.db_size_bytes)} · ${tr(sys.gemini_configured ? "Gemini Ready" : "No Gemini Key")}`;
-    $("adminSysPill").classList.toggle("live", sys.gemini_configured);
-    $("adminSysPill").classList.toggle("badge-warn", !sys.gemini_configured);
+    if (sys && currentAdminDashboard) {
+      $("adminSysPill").textContent = `v${sys.app_version} · ${fmtBytes(sys.db_size_bytes)} · ${tr(sys.gemini_configured ? "Gemini Ready" : "No Gemini Key")}`;
+      $("adminSysPill").classList.toggle("live", sys.gemini_configured);
+      $("adminSysPill").classList.toggle("badge-warn", !sys.gemini_configured);
+    }
 
-    $("adminKpis").innerHTML = [
+    const kpiItems = currentAdminDashboard ? [
       [tr("Users"), s.total_users, tr("{today} active 24h · {week} 7d", {today:s.active_users_24h, week:s.active_users_7d})],
       [tr("Active Logins"), s.active_sessions, tr("Valid session tokens")],
       [tr("Voice Sessions"), s.total_voice_sessions, tr("{minutes} min total · avg {duration}", {minutes:s.total_voice_minutes, duration:fmtDur(s.avg_voice_session_sec)})],
@@ -3770,13 +3946,21 @@ async function loadAdmin(){
       [tr("Vocabulary Tests"), s.total_vocabulary_tests, tr("{minutes} min total", {minutes:s.total_vocabulary_test_minutes})],
       [tr("Pronunciation"), s.total_pronunciation_checks, tr("Pass rate {percent}%", {percent:s.pronunciation_pass_rate})],
       [tr("Tracked Events"), s.total_usage_events, tr("{today} last 24h · {week} last 7d", {today:s.events_24h, week:s.events_7d})],
-    ].map(([lbl, val, sub]) => `<div class="kpi"><div class="kpi-lbl">${esc(lbl)}</div><div class="kpi-val">${esc(val)}</div><div class="kpi-sub">${esc(sub)}</div></div>`).join("");
+    ] : [
+      [tr("Voice Sessions"), s.total_voice_sessions, tr("{minutes} min total · avg {duration}", {minutes:s.total_voice_minutes, duration:fmtDur(s.avg_voice_session_sec)})],
+      [tr("Error Logs"), s.total_errors, tr("{mastered} mastered · {due} due · {reviews} reviews", {mastered:s.mastered_errors, due:s.unmastered_errors, reviews:s.total_error_reviews})],
+      [tr("Vocab Checks"), s.total_vocab_checks, tr("Avg mastery {percent}%", {percent:s.avg_vocab_mastery})],
+      [tr("Vocabulary Tests"), s.total_vocabulary_tests, tr("{minutes} min total", {minutes:s.total_vocabulary_test_minutes})],
+      [tr("Pronunciation"), s.total_pronunciation_checks, tr("Pass rate {percent}%", {percent:s.pronunciation_pass_rate})],
+      [tr("Tracked Events"), s.total_usage_events, tr("{today} last 24h · {week} last 7d", {today:s.events_24h, week:s.events_7d})],
+    ];
+    $("adminKpis").innerHTML = kpiItems.map(([lbl, val, sub]) => `<div class="kpi"><div class="kpi-lbl">${esc(lbl)}</div><div class="kpi-val">${esc(val)}</div><div class="kpi-sub">${esc(sub)}</div></div>`).join("");
 
     const maxFeat = Math.max(1, ...d.features.map((f) => f.count));
     $("adminFeatures").innerHTML = d.features.length
       ? d.features.map((f) => `
           <div class="hbar-row">
-            <div class="hbar-top"><span>${esc(tr(f.label))}</span><span class="muted">${f.count} · ${f.unique_users} ${tr(f.unique_users === 1 ? "user" : "users")}</span></div>
+            <div class="hbar-top"><span>${esc(tr(f.label))}</span><span class="muted">${f.count}${currentAdminDashboard ? ` · ${f.unique_users} ${tr(f.unique_users === 1 ? "user" : "users")}` : ""}</span></div>
             <div class="hbar-bg"><div class="hbar-fill" style="width:${Math.round((f.count / maxFeat) * 100)}%"></div></div>
           </div>`).join("")
       : `<p class="muted" style="margin:0;">${esc(tr("No feature events recorded yet. Usage populates automatically as users interact."))}</p>`;
@@ -3902,13 +4086,15 @@ async function loadAdmin(){
     adminLastEvents = d.recent_events || [];
     renderAdminEventsTable();
 
-    $("adminSystemInfo").innerHTML = [
-      `${tr("Database")}: <code>${esc(sys.db_path)}</code> (${fmtBytes(sys.db_size_bytes)})`,
-      `${tr("Models")}: live=<code>${esc(sys.gemini_live_model)}</code>, check=<code>${esc(sys.gemini_check_model)}</code>`,
-      `${tr("Ingress auto-login")}: <strong>${tr(sys.trust_ingress_user ? "enabled" : "disabled")}</strong>`,
-      `${tr("Admin access mode")}: <strong>${tr(sys.admin_mode === "configured" ? "configured (admin_users)" : "first registered user")}</strong>`,
-      `${tr("Server UTC")}: ${fmtTime(sys.server_time_utc)}`,
-    ].join(" · ");
+    if (sys && currentAdminDashboard) {
+      $("adminSystemInfo").innerHTML = [
+        `${tr("Database")}: <code>${esc(sys.db_path)}</code> (${fmtBytes(sys.db_size_bytes)})`,
+        `${tr("Models")}: live=<code>${esc(sys.gemini_live_model)}</code>, check=<code>${esc(sys.gemini_check_model)}</code>`,
+        `${tr("Ingress auto-login")}: <strong>${tr(sys.trust_ingress_user ? "enabled" : "disabled")}</strong>`,
+        `${tr("Admin access mode")}: <strong>${tr(sys.admin_mode === "configured" ? "configured (admin_users)" : "first registered user")}</strong>`,
+        `${tr("Server UTC")}: ${fmtTime(sys.server_time_utc)}`,
+      ].join(" · ");
+    }
   } catch (e) {
     alertEl.textContent = tr("Failed to load admin statistics: {message}", {message:e.message});
     alertEl.classList.remove("hidden");

@@ -7,9 +7,27 @@
           "title": "Vie quotidienne",
           "description": "Saluer, se déplacer et faire des demandes simples.",
           "words": [
-            {"id":"fr_f_hello","term":"bonjour","ipa":"/bɔ̃.ʒuʁ/","definition":"Formule utilisée pour saluer quelqu’un pendant la journée.","example":"Bonjour, comment allez-vous ?"},
-            {"id":"fr_f_ticket","term":"un billet","ipa":"/œ̃ bi.jɛ/","definition":"Document qui permet de voyager ou d’assister à un événement.","example":"Je voudrais acheter un billet pour Lyon."},
-            {"id":"fr_f_station","term":"la gare","ipa":"/la ɡaʁ/","definition":"Lieu où les trains arrivent et partent.","example":"La gare est près du centre-ville."}
+            {
+              "id": "fr_f_hello",
+              "term": "bonjour",
+              "ipa": "/bɔ̃.ʒuʁ/",
+              "definition": "Formule utilisée pour saluer quelqu’un pendant la journée.",
+              "example": "Bonjour, comment allez-vous ?"
+            },
+            {
+              "id": "fr_f_ticket",
+              "term": "un billet",
+              "ipa": "/œ̃ bi.jɛ/",
+              "definition": "Document qui permet de voyager ou d’assister à un événement.",
+              "example": "Je voudrais acheter un billet pour Lyon."
+            },
+            {
+              "id": "fr_f_station",
+              "term": "la gare",
+              "ipa": "/la ɡaʁ/",
+              "definition": "Lieu où les trains arrivent et partent.",
+              "example": "La gare est près du centre-ville."
+            }
           ]
         }
       }
@@ -21,9 +39,27 @@
           "title": "Voyages et imprévus",
           "description": "Réservations, retards et solutions pratiques.",
           "words": [
-            {"id":"fr_i_booking","term":"une réservation","ipa":"/yn ʁe.zɛʁ.va.sjɔ̃/","definition":"Action de retenir une place, une chambre ou un service à l’avance.","example":"J’ai confirmé la réservation de la chambre."},
-            {"id":"fr_i_delay","term":"un retard","ipa":"/œ̃ ʁə.taʁ/","definition":"Fait d’arriver ou de se produire plus tard que prévu.","example":"Le train a trente minutes de retard."},
-            {"id":"fr_i_refund","term":"un remboursement","ipa":"/œ̃ ʁɑ̃.buʁ.sə.mɑ̃/","definition":"Somme rendue après un achat annulé ou un service non fourni.","example":"J’ai demandé un remboursement pour le billet annulé."}
+            {
+              "id": "fr_i_booking",
+              "term": "une réservation",
+              "ipa": "/yn ʁe.zɛʁ.va.sjɔ̃/",
+              "definition": "Action de retenir une place, une chambre ou un service à l’avance.",
+              "example": "J’ai confirmé la réservation de la chambre."
+            },
+            {
+              "id": "fr_i_delay",
+              "term": "un retard",
+              "ipa": "/œ̃ ʁə.taʁ/",
+              "definition": "Fait d’arriver ou de se produire plus tard que prévu.",
+              "example": "Le train a trente minutes de retard."
+            },
+            {
+              "id": "fr_i_refund",
+              "term": "un remboursement",
+              "ipa": "/œ̃ ʁɑ̃.buʁ.sə.mɑ̃/",
+              "definition": "Somme rendue après un achat annulé ou un service non fourni.",
+              "example": "J’ai demandé un remboursement pour le billet annulé."
+            }
           ]
         }
       }
@@ -35,25 +71,67 @@
           "title": "Nuance et argumentation",
           "description": "Exprimer des réserves, des conséquences et des nuances.",
           "words": [
-            {"id":"fr_a_nevertheless","term":"néanmoins","ipa":"/ne.ɑ̃.mwɛ̃/","definition":"Adverbe qui introduit une opposition ou une limite à ce qui précède.","example":"Le délai est court ; néanmoins, le projet reste réalisable."},
-            {"id":"fr_a_stake","term":"un enjeu","ipa":"/œ̃.nɑ̃.ʒø/","definition":"Ce qui peut être gagné ou perdu dans une situation importante.","example":"La confiance des clients est un enjeu majeur."},
-            {"id":"fr_a_outcome","term":"aboutir","ipa":"/a.bu.tiʁ/","definition":"Arriver à un résultat après un effort ou une démarche.","example":"Les négociations devraient aboutir à un accord."}
+            {
+              "id": "fr_a_nevertheless",
+              "term": "néanmoins",
+              "ipa": "/ne.ɑ̃.mwɛ̃/",
+              "definition": "Adverbe qui introduit une opposition ou une limite à ce qui précède.",
+              "example": "Le délai est court ; néanmoins, le projet reste réalisable."
+            },
+            {
+              "id": "fr_a_stake",
+              "term": "un enjeu",
+              "ipa": "/œ̃.nɑ̃.ʒø/",
+              "definition": "Ce qui peut être gagné ou perdu dans une situation importante.",
+              "example": "La confiance des clients est un enjeu majeur."
+            },
+            {
+              "id": "fr_a_outcome",
+              "term": "aboutir",
+              "ipa": "/a.bu.tiʁ/",
+              "definition": "Arriver à un résultat après un effort ou une démarche.",
+              "example": "Les négociations devraient aboutir à un accord."
+            }
           ]
         }
       }
     },
     "pronunciation": {
       "foundation": [
-        {"sentence":"Bonjour, je voudrais un billet pour Paris.","ipa":"/bɔ̃.ʒuʁ ʒə vu.dʁɛ œ̃ bi.jɛ puʁ pa.ʁi/","focus":"Voyelles nasales et enchaînement des mots."},
-        {"sentence":"La gare est près de la grande place.","ipa":"/la ɡaʁ ɛ pʁɛ də la ɡʁɑ̃d plas/","focus":"Le r français et les groupes de consonnes."}
+        {
+          "sentence": "Bonjour, je voudrais un billet pour Paris.",
+          "ipa": "/bɔ̃.ʒuʁ ʒə vu.dʁɛ œ̃ bi.jɛ puʁ pa.ʁi/",
+          "focus": "Voyelles nasales et enchaînement des mots."
+        },
+        {
+          "sentence": "La gare est près de la grande place.",
+          "ipa": "/la ɡaʁ ɛ pʁɛ də la ɡʁɑ̃d plas/",
+          "focus": "Le r français et les groupes de consonnes."
+        }
       ],
       "intermediate": [
-        {"sentence":"Nous prendrons le train demain après-midi.","ipa":"/nu pʁɑ̃.dʁɔ̃ lə tʁɛ̃ də.mɛ̃ a.pʁɛ.mi.di/","focus":"Voyelles nasales, groupes consonantiques et rythme."},
-        {"sentence":"La réservation a été confirmée malgré le retard.","ipa":"/la ʁe.zɛʁ.va.sjɔ̃ a e.te kɔ̃.fiʁ.me mal.ɡʁe lə ʁə.taʁ/","focus":"Liaison, voyelles nasales et articulation du r."}
+        {
+          "sentence": "Nous prendrons le train demain après-midi.",
+          "ipa": "/nu pʁɑ̃.dʁɔ̃ lə tʁɛ̃ də.mɛ̃ a.pʁɛ.mi.di/",
+          "focus": "Voyelles nasales, groupes consonantiques et rythme."
+        },
+        {
+          "sentence": "La réservation a été confirmée malgré le retard.",
+          "ipa": "/la ʁe.zɛʁ.va.sjɔ̃ a e.te kɔ̃.fiʁ.me mal.ɡʁe lə ʁə.taʁ/",
+          "focus": "Liaison, voyelles nasales et articulation du r."
+        }
       ],
       "advanced": [
-        {"sentence":"Néanmoins, cette décision pourrait avoir des conséquences inattendues.","ipa":"/ne.ɑ̃.mwɛ̃ sɛt de.si.zjɔ̃ pu.ʁɛ a.vwaʁ de kɔ̃.se.kɑ̃s ɛ̃.a.tɑ̃.dy/","focus":"Enchaînements, voyelles nasales et groupes de syllabes."},
-        {"sentence":"Les négociations devraient aboutir à un accord durable.","ipa":"/le ne.ɡo.sja.sjɔ̃ də.vʁɛ a.bu.tiʁ a œ̃.na.kɔʁ dy.ʁabl/","focus":"Rythme de phrase, liaison et consonnes finales."}
+        {
+          "sentence": "Néanmoins, cette décision pourrait avoir des conséquences inattendues.",
+          "ipa": "/ne.ɑ̃.mwɛ̃ sɛt de.si.zjɔ̃ pu.ʁɛ a.vwaʁ de kɔ̃.se.kɑ̃s ɛ̃.a.tɑ̃.dy/",
+          "focus": "Enchaînements, voyelles nasales et groupes de syllabes."
+        },
+        {
+          "sentence": "Les négociations devraient aboutir à un accord durable.",
+          "ipa": "/le ne.ɡo.sja.sjɔ̃ də.vʁɛ a.bu.tiʁ a œ̃.na.kɔʁ dy.ʁabl/",
+          "focus": "Rythme de phrase, liaison et consonnes finales."
+        }
       ]
     }
   },
@@ -65,9 +143,27 @@
           "title": "Alltag und unterwegs",
           "description": "Begrüßungen, einfache Wege und praktische Fragen.",
           "words": [
-            {"id":"de_f_morning","term":"Guten Morgen","ipa":"/ˌɡuːtn̩ ˈmɔʁɡn̩/","definition":"Gruß, den man am Vormittag verwendet.","example":"Guten Morgen, ich hätte gern einen Kaffee."},
-            {"id":"de_f_ticket","term":"die Fahrkarte","ipa":"/ˈfaːɐ̯kaʁtə/","definition":"Ein Ticket, mit dem man Bus oder Bahn fahren darf.","example":"Wo kann ich eine Fahrkarte nach Berlin kaufen?"},
-            {"id":"de_f_station","term":"der Bahnhof","ipa":"/ˈbaːnhoːf/","definition":"Ein Ort, an dem Züge halten und abfahren.","example":"Der Bahnhof liegt direkt im Stadtzentrum."}
+            {
+              "id": "de_f_morning",
+              "term": "Guten Morgen",
+              "ipa": "/ˌɡuːtn̩ ˈmɔʁɡn̩/",
+              "definition": "Gruß, den man am Vormittag verwendet.",
+              "example": "Guten Morgen, ich hätte gern einen Kaffee."
+            },
+            {
+              "id": "de_f_ticket",
+              "term": "die Fahrkarte",
+              "ipa": "/ˈfaːɐ̯kaʁtə/",
+              "definition": "Ein Ticket, mit dem man Bus oder Bahn fahren darf.",
+              "example": "Wo kann ich eine Fahrkarte nach Berlin kaufen?"
+            },
+            {
+              "id": "de_f_station",
+              "term": "der Bahnhof",
+              "ipa": "/ˈbaːnhoːf/",
+              "definition": "Ein Ort, an dem Züge halten und abfahren.",
+              "example": "Der Bahnhof liegt direkt im Stadtzentrum."
+            }
           ]
         }
       }
@@ -79,9 +175,27 @@
           "title": "Reisen und Änderungen",
           "description": "Buchungen, Verspätungen und praktische Lösungen.",
           "words": [
-            {"id":"de_i_booking","term":"die Buchung","ipa":"/ˈbuːxʊŋ/","definition":"Eine vorherige Reservierung eines Platzes oder einer Leistung.","example":"Ich habe die Buchung für das Hotel bestätigt."},
-            {"id":"de_i_delay","term":"die Verspätung","ipa":"/fɛɐ̯ˈʃpɛːtʊŋ/","definition":"Eine Verzögerung, durch die etwas später als geplant geschieht.","example":"Der Zug hat heute zwanzig Minuten Verspätung."},
-            {"id":"de_i_refund","term":"die Erstattung","ipa":"/ɛɐ̯ˈʃtatʊŋ/","definition":"Geld, das nach einer Stornierung zurückgegeben wird.","example":"Für das ausgefallene Ticket bekomme ich eine Erstattung."}
+            {
+              "id": "de_i_booking",
+              "term": "die Buchung",
+              "ipa": "/ˈbuːxʊŋ/",
+              "definition": "Eine vorherige Reservierung eines Platzes oder einer Leistung.",
+              "example": "Ich habe die Buchung für das Hotel bestätigt."
+            },
+            {
+              "id": "de_i_delay",
+              "term": "die Verspätung",
+              "ipa": "/fɛɐ̯ˈʃpɛːtʊŋ/",
+              "definition": "Eine Verzögerung, durch die etwas später als geplant geschieht.",
+              "example": "Der Zug hat heute zwanzig Minuten Verspätung."
+            },
+            {
+              "id": "de_i_refund",
+              "term": "die Erstattung",
+              "ipa": "/ɛɐ̯ˈʃtatʊŋ/",
+              "definition": "Geld, das nach einer Stornierung zurückgegeben wird.",
+              "example": "Für das ausgefallene Ticket bekomme ich eine Erstattung."
+            }
           ]
         }
       }
@@ -90,28 +204,70 @@
       "band_label": "Fortgeschritten (C1–C2)",
       "modules": {
         "de_nuance": {
-          "title":"Nuancen und Argumentation",
-          "description":"Einschränkungen, Folgen und präzise Argumente ausdrücken.",
+          "title": "Nuancen und Argumentation",
+          "description": "Einschränkungen, Folgen und präzise Argumente ausdrücken.",
           "words": [
-            {"id":"de_a_nevertheless","term":"dennoch","ipa":"/ˈdɛnɔx/","definition":"Adverb, das einen Gegensatz zum vorher Gesagten ausdrückt.","example":"Die Zeit ist knapp; dennoch können wir das Ziel erreichen."},
-            {"id":"de_a_requirement","term":"die Voraussetzung","ipa":"/foːɐ̯ˈaʊ̯szɛtsʊŋ/","definition":"Eine Bedingung, die erfüllt sein muss, damit etwas möglich ist.","example":"Gute Planung ist eine wichtige Voraussetzung für den Erfolg."},
-            {"id":"de_a_impact","term":"die Auswirkung","ipa":"/ˈaʊ̯svɪʁkʊŋ/","definition":"Eine Folge oder Veränderung, die durch etwas verursacht wird.","example":"Die neue Regel hat eine deutliche Auswirkung auf den Ablauf."}
+            {
+              "id": "de_a_nevertheless",
+              "term": "dennoch",
+              "ipa": "/ˈdɛnɔx/",
+              "definition": "Adverb, das einen Gegensatz zum vorher Gesagten ausdrückt.",
+              "example": "Die Zeit ist knapp; dennoch können wir das Ziel erreichen."
+            },
+            {
+              "id": "de_a_requirement",
+              "term": "die Voraussetzung",
+              "ipa": "/foːɐ̯ˈaʊ̯szɛtsʊŋ/",
+              "definition": "Eine Bedingung, die erfüllt sein muss, damit etwas möglich ist.",
+              "example": "Gute Planung ist eine wichtige Voraussetzung für den Erfolg."
+            },
+            {
+              "id": "de_a_impact",
+              "term": "die Auswirkung",
+              "ipa": "/ˈaʊ̯svɪʁkʊŋ/",
+              "definition": "Eine Folge oder Veränderung, die durch etwas verursacht wird.",
+              "example": "Die neue Regel hat eine deutliche Auswirkung auf den Ablauf."
+            }
           ]
         }
       }
     },
     "pronunciation": {
       "foundation": [
-        {"sentence":"Guten Morgen, ich möchte eine Fahrkarte kaufen.","ipa":"/ˌɡuːtn̩ ˈmɔʁɡn̩ ɪç ˈmœçtə ˈaɪ̯nə ˈfaːɐ̯kaʁtə ˈkaʊ̯fn̩/","focus":"Der ich-Laut, lange Vokale und Wortakzent."},
-        {"sentence":"Der Bahnhof ist gleich hinter dem großen Platz.","ipa":"/deːɐ̯ ˈbaːnhoːf ɪst ɡlaɪ̯ç ˈhɪntɐ deːm ˈɡʁoːsn̩ plats/","focus":"Lange Vokale, ch-Laut und deutliche Wortenden."}
+        {
+          "sentence": "Guten Morgen, ich möchte eine Fahrkarte kaufen.",
+          "ipa": "/ˌɡuːtn̩ ˈmɔʁɡn̩ ɪç ˈmœçtə ˈaɪ̯nə ˈfaːɐ̯kaʁtə ˈkaʊ̯fn̩/",
+          "focus": "Der ich-Laut, lange Vokale und Wortakzent."
+        },
+        {
+          "sentence": "Der Bahnhof ist gleich hinter dem großen Platz.",
+          "ipa": "/deːɐ̯ ˈbaːnhoːf ɪst ɡlaɪ̯ç ˈhɪntɐ deːm ˈɡʁoːsn̩ plats/",
+          "focus": "Lange Vokale, ch-Laut und deutliche Wortenden."
+        }
       ],
       "intermediate": [
-        {"sentence":"Wegen der Verspätung mussten wir die Buchung ändern.","ipa":"/ˈveːɡn̩ deːɐ̯ fɛɐ̯ˈʃpɛːtʊŋ ˈmʊstn̩ viːɐ̯ diː ˈbuːxʊŋ ˈɛndɐn/","focus":"Wortbetonung, ch-Laut und Konsonantengruppen."},
-        {"sentence":"Die Erstattung wird innerhalb weniger Tage überwiesen.","ipa":"/diː ɛɐ̯ˈʃtatʊŋ vɪʁt ɪnɐˈhalb ˈveːnɪɡɐ ˈtaːɡə yːbɐˈviːzn̩/","focus":"Vokallänge und klare Endsilben."}
+        {
+          "sentence": "Wegen der Verspätung mussten wir die Buchung ändern.",
+          "ipa": "/ˈveːɡn̩ deːɐ̯ fɛɐ̯ˈʃpɛːtʊŋ ˈmʊstn̩ viːɐ̯ diː ˈbuːxʊŋ ˈɛndɐn/",
+          "focus": "Wortbetonung, ch-Laut und Konsonantengruppen."
+        },
+        {
+          "sentence": "Die Erstattung wird innerhalb weniger Tage überwiesen.",
+          "ipa": "/diː ɛɐ̯ˈʃtatʊŋ vɪʁt ɪnɐˈhalb ˈveːnɪɡɐ ˈtaːɡə yːbɐˈviːzn̩/",
+          "focus": "Vokallänge und klare Endsilben."
+        }
       ],
       "advanced": [
-        {"sentence":"Dennoch müssen wir die möglichen Auswirkungen sorgfältig prüfen.","ipa":"/ˈdɛnɔx ˈmʊsn̩ viːɐ̯ diː ˈmøːklɪçn̩ ˈaʊ̯svɪʁkʊŋn̩ ˈzɔʁkˌfɛltɪç ˈpʁyːfn̩/","focus":"Satzrhythmus, zusammengesetzte Wörter und ch-Laute."},
-        {"sentence":"Diese Voraussetzung ist für eine langfristige Lösung entscheidend.","ipa":"/ˈdiːzə foːɐ̯ˈaʊ̯szɛtsʊŋ ɪst fyːɐ̯ ˈaɪ̯nə ˈlaŋˌfʁɪstɪɡə ˈløːzʊŋ ɛntˈʃaɪ̯dn̩t/","focus":"Betonung in langen Wörtern und klare Endkonsonanten."}
+        {
+          "sentence": "Dennoch müssen wir die möglichen Auswirkungen sorgfältig prüfen.",
+          "ipa": "/ˈdɛnɔx ˈmʊsn̩ viːɐ̯ diː ˈmøːklɪçn̩ ˈaʊ̯svɪʁkʊŋn̩ ˈzɔʁkˌfɛltɪç ˈpʁyːfn̩/",
+          "focus": "Satzrhythmus, zusammengesetzte Wörter und ch-Laute."
+        },
+        {
+          "sentence": "Diese Voraussetzung ist für eine langfristige Lösung entscheidend.",
+          "ipa": "/ˈdiːzə foːɐ̯ˈaʊ̯szɛtsʊŋ ɪst fyːɐ̯ ˈaɪ̯nə ˈlaŋˌfʁɪstɪɡə ˈløːzʊŋ ɛntˈʃaɪ̯dn̩t/",
+          "focus": "Betonung in langen Wörtern und klare Endkonsonanten."
+        }
       ]
     }
   },
@@ -120,12 +276,30 @@
       "band_label": "Principiante (A1–A2)",
       "modules": {
         "es_everyday": {
-          "title":"La vida diaria y los viajes",
-          "description":"Saludos, trayectos sencillos y preguntas prácticas.",
+          "title": "La vida diaria y los viajes",
+          "description": "Saludos, trayectos sencillos y preguntas prácticas.",
           "words": [
-            {"id":"es_f_morning","term":"buenos días","ipa":"/ˈbwenos ˈdi.as/","definition":"Saludo que se usa durante la mañana.","example":"Buenos días, ¿me puede ayudar?"},
-            {"id":"es_f_ticket","term":"el billete","ipa":"/el biˈʝete/","definition":"Documento que permite viajar o entrar a un espectáculo.","example":"Quiero comprar un billete para Madrid."},
-            {"id":"es_f_station","term":"la estación","ipa":"/la estaˈsjon/","definition":"Lugar al que llegan y del que salen los trenes.","example":"La estación está cerca del centro."}
+            {
+              "id": "es_f_morning",
+              "term": "buenos días",
+              "ipa": "/ˈbwenos ˈdi.as/",
+              "definition": "Saludo que se usa durante la mañana.",
+              "example": "Buenos días, ¿me puede ayudar?"
+            },
+            {
+              "id": "es_f_ticket",
+              "term": "el billete",
+              "ipa": "/el biˈʝete/",
+              "definition": "Documento que permite viajar o entrar a un espectáculo.",
+              "example": "Quiero comprar un billete para Madrid."
+            },
+            {
+              "id": "es_f_station",
+              "term": "la estación",
+              "ipa": "/la estaˈsjon/",
+              "definition": "Lugar al que llegan y del que salen los trenes.",
+              "example": "La estación está cerca del centro."
+            }
           ]
         }
       }
@@ -134,42 +308,238 @@
       "band_label": "Intermedio (B1–B2)",
       "modules": {
         "es_travel": {
-          "title":"Viajes y cambios de planes",
-          "description":"Reservas, retrasos y soluciones prácticas.",
+          "title": "Viajes y cambios de planes",
+          "description": "Reservas, retrasos y soluciones prácticas.",
           "words": [
-            {"id":"es_i_booking","term":"la reserva","ipa":"/la reˈseɾβa/","definition":"Acción de apartar con antelación una plaza, habitación o servicio.","example":"Confirmé la reserva del hotel por correo."},
-            {"id":"es_i_delay","term":"el retraso","ipa":"/el reˈtɾaso/","definition":"Demora que hace que algo ocurra más tarde de lo previsto.","example":"El tren tiene un retraso de veinte minutos."},
-            {"id":"es_i_refund","term":"la devolución","ipa":"/la deβoluˈsjon/","definition":"Dinero que se devuelve después de cancelar una compra o un servicio.","example":"Solicité la devolución del billete cancelado."}
+            {
+              "id": "es_i_booking",
+              "term": "la reserva",
+              "ipa": "/la reˈseɾβa/",
+              "definition": "Acción de apartar con antelación una plaza, habitación o servicio.",
+              "example": "Confirmé la reserva del hotel por correo."
+            },
+            {
+              "id": "es_i_delay",
+              "term": "el retraso",
+              "ipa": "/el reˈtɾaso/",
+              "definition": "Demora que hace que algo ocurra más tarde de lo previsto.",
+              "example": "El tren tiene un retraso de veinte minutos."
+            },
+            {
+              "id": "es_i_refund",
+              "term": "la devolución",
+              "ipa": "/la deβoluˈsjon/",
+              "definition": "Dinero que se devuelve después de cancelar una compra o un servicio.",
+              "example": "Solicité la devolución del billete cancelado."
+            }
           ]
         }
       }
     },
     "advanced": {
-      "band_label":"Avanzado (C1–C2)",
+      "band_label": "Avanzado (C1–C2)",
       "modules": {
         "es_nuance": {
-          "title":"Matices y argumentación",
-          "description":"Expresar reservas, consecuencias y argumentos precisos.",
+          "title": "Matices y argumentación",
+          "description": "Expresar reservas, consecuencias y argumentos precisos.",
           "words": [
-            {"id":"es_a_nevertheless","term":"sin embargo","ipa":"/sim emˈbaɾɣo/","definition":"Expresión que introduce una idea contraria a la anterior.","example":"El plazo es corto; sin embargo, el proyecto es viable."},
-            {"id":"es_a_requirement","term":"el requisito","ipa":"/el reˈkwisito/","definition":"Condición necesaria para que algo pueda realizarse.","example":"La experiencia es un requisito para el puesto."},
-            {"id":"es_a_scope","term":"el alcance","ipa":"/el alˈkanse/","definition":"La extensión o importancia de algo, o lo que puede abarcar.","example":"Debemos definir el alcance del proyecto antes de empezar."}
+            {
+              "id": "es_a_nevertheless",
+              "term": "sin embargo",
+              "ipa": "/sim emˈbaɾɣo/",
+              "definition": "Expresión que introduce una idea contraria a la anterior.",
+              "example": "El plazo es corto; sin embargo, el proyecto es viable."
+            },
+            {
+              "id": "es_a_requirement",
+              "term": "el requisito",
+              "ipa": "/el reˈkwisito/",
+              "definition": "Condición necesaria para que algo pueda realizarse.",
+              "example": "La experiencia es un requisito para el puesto."
+            },
+            {
+              "id": "es_a_scope",
+              "term": "el alcance",
+              "ipa": "/el alˈkanse/",
+              "definition": "La extensión o importancia de algo, o lo que puede abarcar.",
+              "example": "Debemos definir el alcance del proyecto antes de empezar."
+            }
           ]
         }
       }
     },
     "pronunciation": {
       "foundation": [
-        {"sentence":"Buenos días, quiero un billete para Madrid.","ipa":"/ˈbwenos ˈdi.as ˈkjeɾo un biˈʝete paɾa maˈðɾið/","focus":"Vocales claras, ritmo y consonantes entre vocales."},
-        {"sentence":"La estación está cerca de la plaza principal.","ipa":"/la estaˈsjon esˈta ˈseɾka ðe la ˈplasa pɾinsiˈpal/","focus":"El sonido de la s y la pronunciación de la c."}
+        {
+          "sentence": "Buenos días, quiero un billete para Madrid.",
+          "ipa": "/ˈbwenos ˈdi.as ˈkjeɾo un biˈʝete paɾa maˈðɾið/",
+          "focus": "Vocales claras, ritmo y consonantes entre vocales."
+        },
+        {
+          "sentence": "La estación está cerca de la plaza principal.",
+          "ipa": "/la estaˈsjon esˈta ˈseɾka ðe la ˈplasa pɾinsiˈpal/",
+          "focus": "El sonido de la s y la pronunciación de la c."
+        }
       ],
       "intermediate": [
-        {"sentence":"Confirmé la reserva después de cambiar el horario.","ipa":"/komfiɾˈme la reˈseɾβa ðesˈpwes ðe kamˈbjaɾ el oˈɾaɾjo/","focus":"Acento de palabra y enlace entre vocales."},
-        {"sentence":"El tren sufrió un retraso por las obras de la estación.","ipa":"/el tɾen suˈfɾjo un reˈtɾaso poɾ las ˈoβɾas ðe la estaˈsjon/","focus":"Vibrante simple y múltiple, y ritmo de frase."}
+        {
+          "sentence": "Confirmé la reserva después de cambiar el horario.",
+          "ipa": "/komfiɾˈme la reˈseɾβa ðesˈpwes ðe kamˈbjaɾ el oˈɾaɾjo/",
+          "focus": "Acento de palabra y enlace entre vocales."
+        },
+        {
+          "sentence": "El tren sufrió un retraso por las obras de la estación.",
+          "ipa": "/el tɾen suˈfɾjo un reˈtɾaso poɾ las ˈoβɾas ðe la estaˈsjon/",
+          "focus": "Vibrante simple y múltiple, y ritmo de frase."
+        }
       ],
       "advanced": [
-        {"sentence":"Sin embargo, debemos evaluar las consecuencias antes de decidir.","ipa":"/sim emˈbaɾɣo ðeˈβemos eβaluˈaɾ las konseˈkwensjas antes ðe ðesiˈðiɾ/","focus":"Ritmo natural, consonantes enlazadas y acento prosódico."},
-        {"sentence":"El alcance del acuerdo dependerá de cada requisito pendiente.","ipa":"/el aˈlkamse ðel aˈkweɾðo ðependeˈɾa ðe ˈkaða reˈkwisito penˈdjente/","focus":"Acento en palabras largas y enlaces entre palabras."}
+        {
+          "sentence": "Sin embargo, debemos evaluar las consecuencias antes de decidir.",
+          "ipa": "/sim emˈbaɾɣo ðeˈβemos eβaluˈaɾ las konseˈkwensjas antes ðe ðesiˈðiɾ/",
+          "focus": "Ritmo natural, consonantes enlazadas y acento prosódico."
+        },
+        {
+          "sentence": "El alcance del acuerdo dependerá de cada requisito pendiente.",
+          "ipa": "/el aˈlkamse ðel aˈkweɾðo ðependeˈɾa ðe ˈkaða reˈkwisito penˈdjente/",
+          "focus": "Acento en palabras largas y enlaces entre palabras."
+        }
+      ]
+    }
+  },
+  "pl": {
+    "foundation": {
+      "band_label": "Początkujący (A1–A2)",
+      "modules": {
+        "pl_everyday": {
+          "title": "Życie codzienne",
+          "description": "Powitania, podróżowanie i proste prośby.",
+          "words": [
+            {
+              "id": "pl_f_hello",
+              "term": "dzień dobry",
+              "ipa": "/d͡ʑɛɲ ˈdɔ.brɨ/",
+              "definition": "Uprzejme powitanie używane w ciągu dnia.",
+              "example": "Dzień dobry, jak się pan dzisiaj miewa?"
+            },
+            {
+              "id": "pl_f_ticket",
+              "term": "bilet",
+              "ipa": "/ˈbi.lɛt/",
+              "definition": "Dokument uprawniający do przejazdu lub wstępu na wydarzenie.",
+              "example": "Poproszę jeden bilet normalny do Krakowa."
+            },
+            {
+              "id": "pl_f_station",
+              "term": "dworzec",
+              "ipa": "/ˈdvɔ.ʐɛt͡s/",
+              "definition": "Miejsce, z którego odjeżdżają i dokąd przyjeżdżają pociągi.",
+              "example": "Dworzec główny znajduje się blisko centrum."
+            }
+          ]
+        }
+      }
+    },
+    "intermediate": {
+      "band_label": "Średnio zaawansowany (B1–B2)",
+      "modules": {
+        "pl_travel": {
+          "title": "Podróże i zakwaterowanie",
+          "description": "Rezerwacje, godziny odjazdów i codzienne sytuacje w podróży.",
+          "words": [
+            {
+              "id": "pl_i_booking",
+              "term": "rezerwacja",
+              "ipa": "/rɛ.zɛrˈva.t͡sja/",
+              "definition": "Wcześniejsze zamówienie pokoju, stolika lub miejsca.",
+              "example": "Mam rezerwację na nazwisko Nowak na dwie noce."
+            },
+            {
+              "id": "pl_i_delay",
+              "term": "opóźnienie",
+              "ipa": "/ɔ.puʑˈɲɛ.ɲɛ/",
+              "definition": "Sytuacja, gdy pociąg lub lot przybywa później niż planowano.",
+              "example": "Pociąg ma dwadzieścia minut opóźnienia."
+            },
+            {
+              "id": "pl_i_receipt",
+              "term": "paragon",
+              "ipa": "/paˈra.ɡɔn/",
+              "definition": "Wydruk potwierdzający dokonanie zapłaty w sklepie lub restauracji.",
+              "example": "Czy mogę prosić o paragon do tego zamówienia?"
+            }
+          ]
+        }
+      }
+    },
+    "advanced": {
+      "band_label": "Zaawansowany (C1–C2)",
+      "modules": {
+        "pl_nuance": {
+          "title": "Precyzja i dyskusja",
+          "description": "Wyrażanie opinii, argumentacja i subtelne różnice znaczeniowe.",
+          "words": [
+            {
+              "id": "pl_a_however",
+              "term": "niemniej jednak",
+              "ipa": "/ˈɲɛm.ɲɛj ˈjɛd.nak/",
+              "definition": "Wyrażenie wprowadzające zastrzeżenie lub kontrast w wypowiedzi.",
+              "example": "Plan jest ambitny; niemniej jednak warto spróbować."
+            },
+            {
+              "id": "pl_a_perspective",
+              "term": "punkt widzenia",
+              "ipa": "/puŋkt viˈd͡zɛ.ɲa/",
+              "definition": "Sposób postrzegania i oceniania danej sprawy.",
+              "example": "Z mojego punktu widzenia najważniejsza jest jakość."
+            },
+            {
+              "id": "pl_a_justify",
+              "term": "uzasadnić",
+              "ipa": "/u.zaˈsad.ɲit͡ɕ/",
+              "definition": "Przedstawić przekonujące argumenty na poparcie tezy lub decyzji.",
+              "example": "Proszę uzasadnić swój wybór kilkoma przykładami."
+            }
+          ]
+        }
+      }
+    },
+    "pronunciation": {
+      "foundation": [
+        {
+          "sentence": "Dzień dobry, poproszę bilet do Warszawy.",
+          "ipa": "/d͡ʑɛɲ ˈdɔ.brɨ pɔˈprɔ.ʂɛ ˈbi.lɛt dɔ varˈʂa.vɨ/",
+          "focus": "Miękkie spółgłoski (dz, ń) oraz wyraźne sz."
+        },
+        {
+          "sentence": "Dworzec główny jest bardzo blisko centrum.",
+          "ipa": "/ˈdvɔ.ʐɛt͡s ˈɡwuv.nɨ jɛst ˈbar.d͡zɔ ˈblis.kɔ ˈt͡sɛn.trum/",
+          "focus": "Głoska ł, ż oraz zbitki spółgłoskowe."
+        }
+      ],
+      "intermediate": [
+        {
+          "sentence": "Mam rezerwację pokoju na dwie noce.",
+          "ipa": "/mam rɛ.zɛrˈva.t͡sjɛ pɔˈkɔ.ju na dvjɛ ˈnɔ.t͡sɛ/",
+          "focus": "Samogłoska nosowa ę na końcu wyrazu oraz c/ć."
+        },
+        {
+          "sentence": "Przepraszam, czy ten pociąg ma opóźnienie?",
+          "ipa": "/pʂɛˈpra.ʂam t͡ʂɨ tɛn ˈpɔ.t͡ɕɔŋk ma ɔ.puʑˈɲɛ.ɲɛ/",
+          "focus": "Zbitka prz/cz oraz miękkie ś/ź/ć."
+        }
+      ],
+      "advanced": [
+        {
+          "sentence": "Niemniej jednak warto rozważyć inne rozwiązanie.",
+          "ipa": "/ˈɲɛm.ɲɛj ˈjɛd.nak ˈvar.tɔ rɔzˈva.ʐɨt͡ɕ ˈin.nɛ rɔz.vjɔnˈza.ɲɛ/",
+          "focus": "Płynne akcentowanie przedostatniej sylaby i nosówki ą/ę."
+        },
+        {
+          "sentence": "Z mojego punktu widzenia to najlepszy wybór.",
+          "ipa": "/z mɔˈjɛ.ɡɔ ˈpuŋk.tu viˈd͡zɛ.ɲa tɔ najˈlɛp.ʂɨ ˈvɨ.bur/",
+          "focus": "Naturalny rytm zdania i wyraźne sz/cz."
+        }
       ]
     }
   }
