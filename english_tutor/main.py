@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.8").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.9").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es", "pl"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -1054,13 +1054,65 @@ def get_band_key(level: int) -> str:
     return "advanced"
 
 
+def _gemini_generate_json(prompt: str, temperature: Optional[float] = None, timeout: int = 10) -> Optional[dict]:
+    if not GEMINI_API_KEY:
+        return None
+    generation_config: dict = {"responseMimeType": "application/json"}
+    if temperature is not None:
+        generation_config["temperature"] = temperature
+    body = json.dumps(
+        {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": generation_config,
+        }
+    ).encode("utf-8")
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_CHECK_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    )
+    req = urlrequest.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urlrequest.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        text = payload["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except (urlerror.URLError, TimeoutError, KeyError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
 def pick_pronunciation_drill(level: int, index: int = 0, learning_language: str = "en") -> dict:
     learning_language = normalize_language(learning_language)
-    band_key = get_band_key(clamp_level(level, 5))
+    clamped_level = clamp_level(level, 5)
+    band_key = get_band_key(clamped_level)
+    level_desc = LEVEL_LABELS.get(clamped_level, f"Level {clamped_level}/10")
+    topic = random.choice([
+        "daily life", "travel", "work", "food and dining", "technology",
+        "health", "nature", "culture", "shopping", "social conversation",
+    ])
+    prompt = (
+        f"Generate ONE fresh, random, natural {LANGUAGE_NAMES[learning_language]} sentence for a pronunciation drill "
+        f"calibrated to learner level {clamped_level}/10 ({level_desc}), topic: {topic} (variation #{index}). "
+        f"Choose words with realistic pronunciation challenges appropriate for level {clamped_level}/10. "
+        f"Write the 'focus' explanation in {LANGUAGE_NAMES[learning_language]}. "
+        "Return strict JSON: "
+        '{"sentence": "...", "ipa": "/.../", "focus": "concise note on key sounds, clusters, and stress"}.'
+    )
+    parsed = _gemini_generate_json(prompt, temperature=1.0, timeout=10)
+    if parsed and str(parsed.get("sentence") or "").strip():
+        return {
+            "band": band_key,
+            "index": index,
+            "learning_language": learning_language,
+            "sentence": str(parsed["sentence"]).strip(),
+            "ipa": str(parsed.get("ipa") or "").strip(),
+            "focus": str(parsed.get("focus") or "").strip() or "Articulate every syllable, consonant cluster, and stressed vowel clearly.",
+            "source": "llm",
+        }
     bank = PRONUNCIATION_DRILL_BANK if learning_language == "en" else LEARNING_CONTENT[learning_language]["pronunciation"]
     items = bank[band_key]
     item = items[index % len(items)]
-    return {"band": band_key, "index": index % len(items), "learning_language": learning_language, **item}
+    return {"band": band_key, "index": index % len(items), "learning_language": learning_language, "source": "bank", **item}
 
 
 def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, learning_language: str) -> tuple[int, bool, str]:
@@ -1078,22 +1130,32 @@ def grade_pronunciation_fallback(target: str, attempt: str, threshold: int, lear
 
     target_set = set(target_tokens)
     attempt_set = set(attempt_tokens)
-    overlap = len(target_set.intersection(attempt_set)) / len(target_set)
+    recall = len(target_set.intersection(attempt_set)) / len(target_set)
+    precision = len(target_set.intersection(attempt_set)) / max(1, len(attempt_set))
     order_matches = sum(1 for i, tok in enumerate(target_tokens) if i < len(attempt_tokens) and attempt_tokens[i] == tok)
     order_ratio = order_matches / len(target_tokens)
-    score = round((overlap * 0.55 + order_ratio * 0.45) * 100)
+    length_penalty = abs(len(target_tokens) - len(attempt_tokens)) / max(len(target_tokens), len(attempt_tokens), 1)
+    score = round((recall * 0.40 + precision * 0.20 + order_ratio * 0.40 - length_penalty * 0.25) * 100)
     score = max(0, min(100, score))
     passed = score >= threshold
     missing = [t for t in target_tokens if t not in attempt_set]
+    extra = [t for t in attempt_tokens if t not in target_set]
     notes = {
-        "en": ("Near-perfect match. Ready for the next sentence.", "Repeat again focusing on missing/unclear words: {words}.", "Repeat again with cleaner word order and stronger stress."),
-        "fr": ("Correspondance presque parfaite. Vous pouvez passer à la phrase suivante.", "Répétez en faisant attention aux mots absents ou peu clairs : {words}.", "Répétez en soignant l’ordre des mots et l’accentuation."),
-        "de": ("Fast perfekt. Sie können mit dem nächsten Satz weitermachen.", "Wiederholen Sie den Satz und achten Sie besonders auf diese fehlenden oder unklaren Wörter: {words}.", "Wiederholen Sie den Satz mit klarerer Wortfolge und Betonung."),
-        "es": ("Casi perfecto. Puedes pasar a la siguiente frase.", "Repite la frase y presta atención a estas palabras que faltan o no están claras: {words}.", "Repite la frase con un orden más claro y mejor acentuación."),
-        "pl": ("Prawie idealnie. Możesz przejść do kolejnego zdania.", "Powtórz zdanie, zwracając uwagę na brakujące lub niewyraźne słowa: {words}.", "Powtórz zdanie z wyraźniejszą kolejnością słów i akcentem."),
+        "en": ("Crisp and accurate. Ready for the next sentence.", "Too imprecise — missing or mispronounced words: {words}. Articulate each word cleanly.", "Inaccurate order, endings, or extra words ({words}). Slow down and pronounce every syllable."),
+        "fr": ("Net et précis. Vous pouvez passer à la phrase suivante.", "Trop imprécis — mots manquants ou mal prononcés : {words}. Articulez chaque mot.", "Ordre, terminaisons ou mots ajoutés inexacts ({words}). Ralentissez et articulez."),
+        "de": ("Sauber und präzise. Bereit für den nächsten Satz.", "Zu ungenau — fehlende oder unsauber gesprochene Wörter: {words}.", "Unklare Wortfolge, Endungen oder Zusatzwörter ({words}). Deutlicher aussprechen."),
+        "es": ("Nítido y preciso. Listo para la siguiente frase.", "Demasiado impreciso — palabras faltantes o mal pronunciadas: {words}.", "Orden, terminaciones o palabras extra incorrectas ({words}). Pronuncia cada sílaba."),
+        "pl": ("Wyraźnie i precyzyjnie. Możesz przejść do kolejnego zdania.", "Zbyt niedokładnie — brakujące lub źle wymówione słowa: {words}. Wymawiaj wyraźniej.", "Błędna kolejność, końcówki lub dodatkowe słowa ({words}). Zwolnij i wymawiaj każdą sylabę."),
     }
     good_note, missing_note, retry_note = notes[normalize_language(learning_language)]
-    note = good_note if passed else missing_note.format(words=", ".join(missing[:4])) if missing else retry_note
+    if passed:
+        note = good_note
+    elif missing:
+        note = missing_note.format(words=", ".join(missing[:4]))
+    elif extra:
+        note = retry_note.format(words=", ".join(extra[:4]))
+    else:
+        note = retry_note.format(words=target_tokens[0])
     return score, passed, note
 
 
@@ -1103,41 +1165,27 @@ def grade_pronunciation_attempt(target: str, attempt: str, threshold: int, learn
     drill_meta = next((d for b in bank.values() for d in b if d["sentence"] == target), None)
     default_ipa = drill_meta["ipa"] if drill_meta else ""
 
-    if not GEMINI_API_KEY:
-        score, passed, note = grade_pronunciation_fallback(target, attempt, threshold, learning_language)
-        return score, passed, note, default_ipa
-
     prompt = (
-        f"Score how accurately this learner repetition matches the target {LANGUAGE_NAMES[learning_language]} sentence (pass threshold: {threshold}/100). "
-        f"Write concise feedback in {LANGUAGE_NAMES[learning_language]}. "
+        f"You are a strict, highly critical {LANGUAGE_NAMES[learning_language]} pronunciation and articulation coach. "
+        f"Evaluate how accurately this learner repetition matches the target sentence (pass threshold: {threshold}/100). "
+        "Be demanding: deduct points heavily for any dropped, added, swapped, or substituted words, wrong word endings "
+        "(plural, tense, agreement), slurred consonant clusters, or likely mispronunciations reflected in the transcript. "
+        f"Only score >= {threshold} if the repetition is crisp and near-exact. "
+        f"Give direct, specific criticism in {LANGUAGE_NAMES[learning_language]} naming the exact words or sounds that need fixing. "
         "Return strict JSON: "
-        '{"score": 0-100, "passed": true/false, "ipa": "/.../", "feedback": "concise coaching note"}. '
+        '{"score": 0-100, "passed": true/false, "ipa": "/.../", "feedback": "direct critical coaching note"}. '
         f"Target: {target}\nAttempt: {attempt}"
     )
-    body = json.dumps(
-        {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json"},
-        }
-    ).encode("utf-8")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_CHECK_MODEL}:generateContent?key={GEMINI_API_KEY}"
-    )
-    req = urlrequest.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urlrequest.urlopen(req, timeout=10) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        text = payload["candidates"][0]["content"]["parts"][0]["text"]
-        parsed = json.loads(text)
+    parsed = _gemini_generate_json(prompt, temperature=0.2, timeout=10)
+    if parsed is not None:
         score = max(0, min(100, int(parsed.get("score", 0))))
-        passed = bool(parsed.get("passed", score >= threshold))
+        passed = (score >= threshold) and bool(parsed.get("passed", True))
         ipa = str(parsed.get("ipa") or default_ipa).strip()
-        feedback = str(parsed.get("feedback") or "").strip() or "Repeat until it is crisp."
+        feedback = str(parsed.get("feedback") or "").strip() or "Too imprecise. Repeat with sharper articulation."
         return score, passed, feedback, ipa
-    except (urlerror.URLError, TimeoutError, KeyError, ValueError, TypeError, json.JSONDecodeError):
-        score, passed, note = grade_pronunciation_fallback(target, attempt, threshold, learning_language)
-        return score, passed, note, default_ipa
+
+    score, passed, note = grade_pronunciation_fallback(target, attempt, threshold, learning_language)
+    return score, passed, note, default_ipa
 
 
 @app.get("/api/pronunciation/next")
@@ -2227,16 +2275,27 @@ def build_grammar_drill_prompt(
     )
 
 
-def build_pronunciation_drill_prompt(level: int, index: int = 0, learning_language: str = "en") -> str:
+def build_pronunciation_drill_prompt(
+    level: int, index: int = 0, learning_language: str = "en", sentence: Optional[str] = None
+) -> str:
     learning_language = normalize_language(learning_language)
-    drill = pick_pronunciation_drill(level, index, learning_language)
+    if sentence and sentence.strip():
+        target_sentence = sentence.strip()
+        ipa_part = ""
+        focus_part = ""
+    else:
+        drill = pick_pronunciation_drill(level, index, learning_language)
+        target_sentence = drill["sentence"]
+        ipa_part = f" (IPA: {drill['ipa']})" if drill.get("ipa") else ""
+        focus_part = f"Focus: {drill['focus']} "
     return (
-        f"Start a strict REPEAT-UNTIL-PERFECT pronunciation drill in {LANGUAGE_NAMES[learning_language]}. "
-        f"Target sentence: \"{drill['sentence']}\" (IPA: {drill['ipa']}). "
-        f"Focus: {drill['focus']} "
+        f"Start a strict, critical REPEAT-UNTIL-PERFECT pronunciation drill in {LANGUAGE_NAMES[learning_language]}. "
+        f"Target sentence: \"{target_sentence}\"{ipa_part}. "
+        f"{focus_part}"
         "Read the sentence clearly once, then ask the student to repeat it. "
-        "Do NOT move to a new sentence until the student repeats it accurately with crisp stress and articulation; "
-        "if not yet perfect, log the issue via `log_language_error` (category='pronunciation') and ask them to try again."
+        "Be highly critical: scrutinize every syllable, vowel length, consonant cluster, word ending, and word stress. "
+        "Do NOT accept a sloppy or approximate attempt and do NOT move to a new sentence until it is crisp and accurate; "
+        "when anything is off, explain the exact flaw, log it via `log_language_error` (category='pronunciation'), and have them repeat."
     )
 
 
@@ -4243,7 +4302,9 @@ async def websocket_tutor(client_ws: WebSocket) -> None:
                             elif t == "pronunciation_drill":
                                 idx = int(data.get("index") or 0)
                                 detail = f"lvl={lvl}:idx={idx}"
-                                prompt = build_pronunciation_drill_prompt(lvl, idx, active_language)
+                                prompt = build_pronunciation_drill_prompt(
+                                    lvl, idx, active_language, sentence=data.get("sentence")
+                                )
                             else:
                                 prompt = build_error_drill_prompt(user["id"], lvl, active_language)
                             record_usage(user["id"], t, detail, learning_language=active_language)
