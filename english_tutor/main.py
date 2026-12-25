@@ -33,7 +33,7 @@ GEMINI_LIVE_URL = (
     f"?key={GEMINI_API_KEY}"
 )
 DB_PATH = Path(os.getenv("TUTOR_DB_PATH", "tutor.db"))
-APP_VERSION = (os.getenv("APP_VERSION") or "1.1.11").strip()
+APP_VERSION = (os.getenv("APP_VERSION") or "1.1.12").strip()
 DEFAULT_UI_LANGUAGE = (os.getenv("UI_LANGUAGE") or "en").strip().lower()
 if DEFAULT_UI_LANGUAGE not in {"en", "fr", "de", "es", "pl"}:
     DEFAULT_UI_LANGUAGE = "en"
@@ -1023,7 +1023,12 @@ def _gemini_generate_json(prompt: str, temperature: Optional[float] = None, time
         text = payload["candidates"][0]["content"]["parts"][0]["text"]
         parsed = json.loads(text)
         return parsed if isinstance(parsed, dict) else None
-    except (urlerror.URLError, TimeoutError, KeyError, ValueError, TypeError, json.JSONDecodeError):
+    except urlerror.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")[:500]
+        print(f"Gemini generateContent HTTP {exc.code} (model={GEMINI_CHECK_MODEL}): {err_body}")
+        return None
+    except (urlerror.URLError, TimeoutError, KeyError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        print(f"Gemini generateContent error (model={GEMINI_CHECK_MODEL}): {type(exc).__name__}: {exc}")
         return None
 
 
@@ -2345,7 +2350,7 @@ MANIFEST_JSON = {
     "icons": [{"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
 }
 
-SW_JS = """const CACHE_NAME = "tutor-pwa-v23";
+SW_JS = """const CACHE_NAME = "tutor-pwa-v24";
 const ASSETS = ["./", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))); self.clients.claim(); });
@@ -2541,8 +2546,7 @@ PWA_HTML = """<!doctype html>
       .session-start { width:100%; min-width:0; min-height:clamp(44px,6.2dvh,52px); font-size:15px; border-radius:14px; }
       .tutor-tools .row { display:grid; grid-template-columns:1fr; gap:8px; }
       .tutor-tools .row button { width:100%; min-height:44px; }
-      #pronAttempt { width:100%; min-width:0 !important; flex:1 1 100% !important; }
-      #pronCheckBtn, #pronNextBtn { flex:1 1 calc(50% - 4px); min-height:44px; }
+      #pronListenBtn, #pronSpeakBtn, #pronNextBtn { flex:1 1 calc(50% - 4px); min-height:44px; }
       #tab-vocabtest h1 { font-size:20px !important; }
       .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
       .two-col { grid-template-columns:1fr; }
@@ -2626,11 +2630,11 @@ PWA_HTML = """<!doctype html>
           <div id="pronIpa" class="ipa"></div>
           <div id="pronFocus" class="muted" style="margin-top:4px;"></div>
           <div class="row" style="margin-top:10px;margin-bottom:6px;">
-            <input id="pronAttempt" data-i18n-placeholder="Type or paste what you said to verify..." placeholder="Type or paste what you said to verify..." style="flex:1;min-width:200px;" />
-            <button id="pronCheckBtn" type="button" data-i18n="Verify Attempt">Verify Attempt</button>
+            <button id="pronListenBtn" class="secondary" type="button" data-i18n="Hear sentence">Hear sentence</button>
+            <button id="pronSpeakBtn" type="button" data-i18n="Speak sentence">Speak sentence</button>
             <button id="pronNextBtn" class="secondary" type="button" data-i18n="Next Sentence">Next Sentence</button>
           </div>
-          <div id="pronFeedback" class="muted" data-i18n="Repeat the sentence aloud (and/or verify) until it reaches 90%+.">Repeat the sentence aloud (and/or verify) until it reaches 90%+.</div>
+          <div id="pronFeedback" class="muted" data-i18n="Press Speak sentence and repeat it aloud until it reaches 90%+.">Press Speak sentence and repeat it aloud until it reaches 90%+.</div>
         </div>
 
         <details class="disclosure tutor-tools">
@@ -3165,7 +3169,7 @@ async function loadPronunciationDrill(resetAttempts=true){
   $("pronIpa").textContent = `${tr("IPA")}: ${drill.ipa}`;
   $("pronFocus").textContent = `${tr("Focus")}: ${drill.focus}`;
   $("pronStatePill").textContent = tr("Attempt {count} · Target 90%", {count:pronAttempts});
-  $("pronFeedback").textContent = tr("Repeat the sentence aloud (and/or verify) until it reaches 90%+, then move on.");
+  $("pronFeedback").textContent = tr("Press Speak sentence and repeat it aloud until it reaches 90%+.");
   return drill;
 }
 
@@ -3262,23 +3266,77 @@ $("pronDrillBtn").onclick = async () => {
     if (!sendCmd(cmd)) startSession(cmd);
   } catch (e) { showSessionAlert(e.message); }
 };
-$("pronCheckBtn").onclick = async () => {
+async function verifyPronunciationAttempt(attempt){
   if (!currentPronDrill) await loadPronunciationDrill(true);
-  const attempt = ($("pronAttempt").value || "").trim();
-  if (!attempt) return;
+  const cleaned = (attempt || "").trim();
+  if (!cleaned) {
+    $("pronFeedback").textContent = tr("No speech detected. Press Speak sentence and try again.");
+    return;
+  }
   pronAttempts += 1;
-  const res = await api("/api/pronunciation/check", {
-    method: "POST",
-    body: JSON.stringify({ target_sentence: currentPronDrill.sentence, attempt, pass_threshold: 90, learning_language:currentLearningLanguage }),
-  });
-  $("pronStatePill").textContent = tr("Attempt {count} · Score {score}%", {count:pronAttempts, score:res.score});
-  $("pronFeedback").textContent = `${res.passed ? tr("PERFECT — ") : tr("REPEAT — ")}${res.feedback}`;
-  if (res.passed) {
-    pronIndex += 1;
-    loadErrors();
-  } else {
-    sendCmd({type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:currentPronDrill.sentence});
-    loadErrors();
+  $("pronFeedback").textContent = tr("Checking pronunciation...");
+  try {
+    const res = await api("/api/pronunciation/check", {
+      method: "POST",
+      body: JSON.stringify({ target_sentence: currentPronDrill.sentence, attempt: cleaned, pass_threshold: 90, learning_language:currentLearningLanguage }),
+    });
+    $("pronStatePill").textContent = tr("Attempt {count} · Score {score}%", {count:pronAttempts, score:res.score});
+    $("pronFeedback").textContent = `${res.passed ? tr("PERFECT — ") : tr("REPEAT — ")}${res.feedback}`;
+    if (res.passed) {
+      pronIndex += 1;
+      loadErrors();
+    } else {
+      sendCmd({type:"pronunciation_drill", level:+$("lvl").value, index:pronIndex, sentence:currentPronDrill.sentence});
+      loadErrors();
+    }
+  } catch (e) {
+    $("pronFeedback").textContent = e.message;
+  }
+}
+
+$("pronListenBtn").onclick = () => {
+  if (!currentPronDrill) return;
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    $("pronFeedback").textContent = tr("This browser does not support speech playback.");
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(currentPronDrill.sentence);
+  u.lang = vocabVoiceLocale(currentLearningLanguage);
+  window.speechSynthesis.speak(u);
+};
+
+$("pronSpeakBtn").onclick = async () => {
+  if (!currentPronDrill) {
+    try { await loadPronunciationDrill(true); } catch (e) { showSessionAlert(e.message); return; }
+  }
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    $("pronFeedback").textContent = tr("This browser does not support speech recognition. Use Chrome or Edge.");
+    return;
+  }
+  const btn = $("pronSpeakBtn");
+  const recognition = new Recognition();
+  recognition.lang = vocabVoiceLocale(currentLearningLanguage);
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  btn.disabled = true;
+  $("pronFeedback").textContent = tr("Listening... speak the sentence aloud.");
+  recognition.onresult = (event) => {
+    const transcript = event.results?.[0]?.[0]?.transcript || "";
+    verifyPronunciationAttempt(transcript);
+  };
+  recognition.onerror = (event) => {
+    $("pronFeedback").textContent = tr("Speech recognition failed: {error}", {error:event.error});
+  };
+  recognition.onend = () => {
+    btn.disabled = false;
+  };
+  try {
+    recognition.start();
+  } catch (e) {
+    btn.disabled = false;
+    $("pronFeedback").textContent = e.message;
   }
 };
 $("pronNextBtn").onclick = async () => {

@@ -1,5 +1,5 @@
 name: English Tutor
-version: "1.1.11"
+version: "1.1.12"
 slug: english_tutor
 description: AI voice tutor for learning English, French, German, and Spanish, powered by Gemini Live API.
 url: https://github.com/LechStaniszewski/lang-app
